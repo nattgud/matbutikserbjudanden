@@ -1,0 +1,263 @@
+"""Hämtar, sparar och matchar erbjudandena."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import Counter
+from datetime import datetime, timedelta
+import logging
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_state_report_event,
+    async_track_time_change,
+)
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from . import butiker, coop, matchning
+from .const import (
+    BUTIKER,
+    CONF_BUTIKER,
+    CONF_LISTA,
+    CONF_WEBBLASARE,
+    DOMAIN,
+    HAMTA_TIMME,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+SIGNAL_UPPDATERAD = f"{DOMAIN}_uppdaterad"
+NYTT_FORSOK = timedelta(hours=1)
+MAX_FORSOK = 3
+
+type ErbjudandenEntry = ConfigEntry[Erbjudanden]
+
+
+def butiks_id(kedja: str, id_: str) -> str:
+    return f"{kedja}:{id_}"
+
+
+def lager(hass: HomeAssistant) -> Store:
+    return Store(hass, 1, DOMAIN)
+
+
+def senaste_tillfalle(nu: datetime) -> datetime:
+    """Senaste klockslaget 06:00 (lokal tid) som har passerat."""
+    tid = nu.replace(hour=HAMTA_TIMME, minute=0, second=0, microsecond=0)
+    return tid if tid <= nu else tid - timedelta(days=1)
+
+
+class Erbjudanden(DataUpdateCoordinator[dict]):
+    """Håller veckans erbjudanden och deras matchning mot inköpslistan."""
+
+    config_entry: ErbjudandenEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ErbjudandenEntry) -> None:
+        super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
+        self.lista: str = entry.options[CONF_LISTA]
+        self._webblasare: str = entry.options.get(CONF_WEBBLASARE, "")
+        valda = set(entry.options[CONF_BUTIKER])
+        self._butiker = [b for b in BUTIKER if butiks_id(b[1], b[2]) in valda]
+        self._lager = lager(hass)
+        # butiks-id -> {"hamtad": iso-tid | None, "fel": text | None, "erbjudanden": [...]}
+        self._sparat: dict[str, dict] = {}
+        self._index: list[dict] = []
+        self._rader: list[str] = []
+        self._version = 0
+        self._hamtar = False
+        self._avbryt_nytt_forsok: CALLBACK_TYPE | None = None
+        self._rakna_om_snart = Debouncer(
+            hass, _LOGGER, cooldown=1, immediate=False, function=self.async_rakna_om)
+
+    # ---------- Start och schema ----------
+
+    async def async_starta(self) -> None:
+        """Läser sparade erbjudanden och startar schemat."""
+        sparat = await self._lager.async_load() or {}
+        self._sparat = {i: sparat[i] for _, k, b in self._butiker
+                        if (i := butiks_id(k, b)) in sparat}
+        self._bygg_index()
+        await self.async_rakna_om()
+
+        rensa = self.config_entry.async_on_unload
+        rensa(async_track_time_change(
+            self.hass, self._vid_schema, hour=HAMTA_TIMME, minute=0, second=0))
+        # Vid midnatt försvinner utgångna erbjudanden och nya börjar gälla.
+        rensa(async_track_time_change(
+            self.hass, self._vid_listandring, hour=0, minute=0, second=5))
+        rensa(async_track_state_change_event(self.hass, self.lista, self._vid_listandring))
+        # En omdöpt rad ändrar inte listans antal, bara att tillståndet rapporteras igen.
+        rensa(async_track_state_report_event(self.hass, self.lista, self._vid_listandring))
+        rensa(self._rakna_om_snart.async_shutdown)
+        rensa(self._stoppa_nytt_forsok)
+        rensa(async_at_started(self.hass, self._vid_start))
+
+    @callback
+    def _vid_schema(self, _nu: datetime) -> None:
+        self.async_borja_hamta()
+
+    @callback
+    def _vid_start(self, _hass: HomeAssistant) -> None:
+        """Tar igen en missad hämtning, till exempel om servern var avstängd."""
+        self._rakna_om_snart.async_schedule_call()
+        if saknas := self._inaktuella():
+            self.async_borja_hamta(saknas)
+
+    @callback
+    def _vid_listandring(self, _handelse) -> None:
+        self._rakna_om_snart.async_schedule_call()
+
+    def _inaktuella(self) -> set[str]:
+        grans = senaste_tillfalle(dt_util.now())
+        ut = set()
+        for _, kedja, id_ in self._butiker:
+            nyckel = butiks_id(kedja, id_)
+            hamtad = self._sparat.get(nyckel, {}).get("hamtad")
+            if hamtad is None or datetime.fromisoformat(hamtad) < grans:
+                ut.add(nyckel)
+        return ut
+
+    # ---------- Hämtning ----------
+
+    @callback
+    def async_borja_hamta(self, bara: set[str] | None = None, forsok: int = 1) -> None:
+        """Hämtar i bakgrunden. Gör inget om en hämtning redan pågår."""
+        if self._hamtar:
+            return
+        self._hamtar = True
+        self._stoppa_nytt_forsok()
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_hamta(bara, forsok), f"{DOMAIN} hämtning")
+
+    @callback
+    def _stoppa_nytt_forsok(self) -> None:
+        if self._avbryt_nytt_forsok:
+            self._avbryt_nytt_forsok()
+            self._avbryt_nytt_forsok = None
+
+    async def _async_hamta(self, bara: set[str] | None, forsok: int) -> None:
+        self._publicera()
+        kedjor: dict[str, list] = {}
+        for butik in self._butiker:
+            if bara is None or butiks_id(butik[1], butik[2]) in bara:
+                kedjor.setdefault(butik[1], []).append(butik)
+        try:
+            # Kedjorna hämtas samtidigt, men butiker på samma webbplats en i taget.
+            resultat = await asyncio.gather(*(self._async_hamta_kedja(b) for b in kedjor.values()))
+        finally:
+            self._hamtar = False
+        await self._lager.async_save(self._sparat)
+        self._bygg_index()
+        await self.async_rakna_om()
+
+        misslyckade = set().union(*resultat)
+        if misslyckade and forsok < MAX_FORSOK:
+            @callback
+            def _forsok_igen(_nu: datetime) -> None:
+                self._avbryt_nytt_forsok = None
+                self.async_borja_hamta(misslyckade, forsok + 1)
+
+            self._avbryt_nytt_forsok = async_call_later(self.hass, NYTT_FORSOK, _forsok_igen)
+
+    async def _async_hamta_kedja(self, valda: list) -> set[str]:
+        misslyckade = set()
+        for namn, kedja, id_ in valda:
+            nyckel = butiks_id(kedja, id_)
+            try:
+                if kedja == "coop":
+                    kort = await coop.hamta_kort(
+                        async_get_clientsession(self.hass), self._webblasare, id_)
+                    rader = butiker.tolka_coop(kort, dt_util.now().date())
+                else:
+                    rader = await self.hass.async_add_executor_job(butiker.hamta_butik, kedja, id_)
+                if not rader:
+                    raise ValueError("inga erbjudanden hittades")
+            except Exception as fel:  # noqa: BLE001 - en trasig butik ska inte stoppa resten
+                text = (str(fel).splitlines() or [""])[0]
+                _LOGGER.warning("Kunde inte hämta %s: %s: %s", namn, type(fel).__name__, text)
+                misslyckade.add(nyckel)
+                # Gamla erbjudanden ligger kvar tills de går ut.
+                self._sparat.setdefault(nyckel, {"hamtad": None, "erbjudanden": []})["fel"] = (
+                    text or type(fel).__name__)
+                continue
+            for r in rader:
+                r["butik"] = namn
+            self._sparat[nyckel] = {
+                "hamtad": dt_util.utcnow().isoformat(), "fel": None, "erbjudanden": rader}
+        return misslyckade
+
+    # ---------- Matchning och sökning ----------
+
+    def _bygg_index(self) -> None:
+        self._index = [matchning.indexera(e) for b in self._sparat.values()
+                       for e in b["erbjudanden"]]
+        self._version += 1
+
+    def _aktuella(self) -> list[dict]:
+        return matchning.aktuella(self._index, dt_util.now().date())
+
+    async def _async_las_lista(self) -> list[str] | None:
+        """Raderna som inte är avbockade. None om listan inte går att läsa just nu."""
+        tillstand = self.hass.states.get(self.lista)
+        if tillstand is None or tillstand.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return None
+        try:
+            svar = await self.hass.services.async_call(
+                "todo", "get_items", {"status": ["needs_action"]},
+                target={"entity_id": self.lista}, blocking=True, return_response=True)
+        except HomeAssistantError as fel:
+            _LOGGER.warning("Kunde inte läsa %s: %s", self.lista, fel)
+            return None
+        return [r["summary"] for r in svar.get(self.lista, {}).get("items", []) if r.get("summary")]
+
+    async def async_rakna_om(self) -> None:
+        """Matchar om inköpslistan."""
+        rader = await self._async_las_lista()
+        if rader is not None:
+            self._rader = rader
+        matchade = await self.hass.async_add_executor_job(
+            matchning.matcha, self._rader, self._aktuella())
+        self._publicera(matchade, rader is not None)
+
+    @callback
+    def _publicera(self, rader: list[dict] | None = None, lista_ok: bool | None = None) -> None:
+        tidigare = self.data or {"rader": [], "lista_ok": False}
+        lista = self.hass.states.get(self.lista)
+        aktuella = self._aktuella()
+        antal = Counter(p["erbjudande"]["butik"] for p in aktuella)
+        status = []
+        for namn, kedja, id_ in self._butiker:
+            b = self._sparat.get(butiks_id(kedja, id_), {})
+            status.append({"namn": namn, "hamtad": b.get("hamtad"), "fel": b.get("fel"),
+                           "antal": antal[namn]})
+        self.async_set_updated_data({
+            "rader": tidigare["rader"] if rader is None else rader,
+            "lista": self.lista,
+            "lista_namn": lista.name if lista else self.lista,
+            "lista_ok": tidigare["lista_ok"] if lista_ok is None else lista_ok,
+            "butiker": status,
+            "antal": len(aktuella),
+            "senast": max((b["hamtad"] for b in status if b["hamtad"]), default=None),
+            "hamtar": self._hamtar,
+            # Ändras även vid midnatt, så att panelen läser om erbjudandena.
+            "version": f"{dt_util.now().date()}/{self._version}",
+        })
+        async_dispatcher_send(self.hass, SIGNAL_UPPDATERAD)
+
+    def alla(self) -> list[dict]:
+        """Alla aktuella erbjudanden, med söktext för panelen."""
+        return [{**p["erbjudande"], "sok": p["sok"], "sok_kategori": p["sok_kategori"]} for p in self._aktuella()]
+
+    def sok(self, **villkor) -> list[dict]:
+        return matchning.sok(self._aktuella(), **villkor)

@@ -1,0 +1,11 @@
+name: Chromium för matbutikserbjudanden
+version: "1.0.0"
+slug: erbjudanden_chromium
+description: Webbläsare som integrationen Matbutikserbjudanden använder för att läsa Coops sida
+arch:
+  - aarch64
+  - amd64
+init: true
+startup: services
+boot: auto
+# Porten är avsiktligt inte öppnad mot nätverket. Home Assistant når den internt.

@@ -1,0 +1,224 @@
+// Sidopanel: erbjudanden på inköpslistan och fritextsökning.
+const DOMAN = "matbutikserbjudanden";
+const MAX_RADER = 200;
+
+const kr = (v) => (v == null ? "" : v.toFixed(2).replace(".", ",").replace(",00", "") + " kr");
+const dag = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("sv-SE", { day: "numeric", month: "short" });
+const tid = (iso) => new Date(iso).toLocaleString("sv-SE", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// Bygger ett element. Text sätts alltid som text, aldrig som HTML.
+function el(tagg, egenskaper = {}, ...barn) {
+  const e = document.createElement(tagg);
+  for (const [k, v] of Object.entries(egenskaper)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...barn.filter((b) => b != null && b !== ""));
+  return e;
+}
+
+const STIL = `
+:host{display:block;min-height:100%;background:var(--primary-background-color);color:var(--primary-text-color);
+  font-family:var(--ha-font-family-body,Roboto,system-ui,sans-serif);font-size:15px;line-height:1.4}
+header{position:sticky;top:0;z-index:2;background:var(--app-header-background-color,var(--primary-color));
+  color:var(--app-header-text-color,#fff)}
+.topp{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 12px}
+.topp h1{flex:1;font-size:20px;font-weight:400;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button,input,select{font:inherit;color:inherit}
+header button{background:none;border:0;cursor:pointer;padding:10px 12px;border-radius:8px;color:inherit}
+header button:disabled{opacity:.6;cursor:default}
+.meny{display:none;font-size:20px;line-height:1}
+:host([smal]) .meny{display:block}
+.flikar{display:flex;padding:0 8px}
+.flikar button{border-radius:0;border-bottom:3px solid transparent;opacity:.8}
+.flikar button[aria-selected=true]{border-color:currentColor;opacity:1;font-weight:500}
+:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+main{max-width:900px;margin:0 auto;padding:16px}
+.status{color:var(--secondary-text-color);margin:0 0 16px;font-size:14px}
+.fel{color:var(--error-color);display:block}
+a{color:var(--primary-color)}
+section{background:var(--card-background-color);border:1px solid var(--divider-color);
+  border-radius:var(--ha-card-border-radius,12px);padding:12px 16px;margin-bottom:12px}
+section h2{font-size:17px;font-weight:500;margin:0 0 4px;overflow-wrap:anywhere}
+.e{display:grid;grid-template-columns:1fr auto;gap:0 16px;padding:10px 0;border-top:1px solid var(--divider-color)}
+h2+.e,.lista>.e:first-child{border-top:0}
+.e>div{min-width:0;overflow-wrap:anywhere}
+.pris{text-align:right;max-width:45vw}
+.pris b{font-weight:600}
+small{display:block;color:var(--secondary-text-color);font-size:13px}
+.villkor{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+details{border-top:1px solid var(--divider-color)}
+summary{cursor:pointer;padding:10px 0;color:var(--primary-color)}
+summary:focus-visible{outline-color:var(--primary-color)}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+form input[type=search]{flex:1 1 240px}
+form input[type=search],form select{padding:10px;border-radius:8px;border:1px solid var(--divider-color);
+  background:var(--card-background-color);min-width:0}
+form :focus-visible{outline-color:var(--primary-color)}
+form label{display:flex;align-items:center;gap:6px}
+[hidden]{display:none!important}
+`;
+
+class MatbutikserbjudandenPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._oppna = new Set(); // utfällda delar, så att de inte stängs vid uppdatering
+    this._alla = [];
+    this._version = null;
+    this._bygg();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this.isConnected) this._anslut();
+  }
+
+  set narrow(smal) {
+    this.toggleAttribute("smal", Boolean(smal));
+  }
+
+  connectedCallback() {
+    this._anslut();
+  }
+
+  disconnectedCallback() {
+    this._avsluta?.then((f) => f()).catch(() => {});
+    this._avsluta = null;
+  }
+
+  _anslut() {
+    if (this._avsluta || !this._hass) return;
+    this._avsluta = this._hass.connection.subscribeMessage((d) => this._ta_emot(d), { type: `${DOMAN}/prenumerera` });
+    this._avsluta.catch((e) => {
+      this._avsluta = null;
+      this._status.textContent = `Kunde inte ansluta: ${e.message}`;
+    });
+  }
+
+  async _ta_emot(data) {
+    this._data = data;
+    this._visa_status();
+    this._visa_listan();
+    if (data.version === this._version) return;
+    this._version = data.version;
+    try {
+      this._alla = await this._hass.callWS({ type: `${DOMAN}/erbjudanden` });
+    } catch (e) {
+      this._version = null;
+      this._antal.textContent = `Kunde inte läsa erbjudandena: ${e.message}`;
+      return;
+    }
+    const vald = this._butik.value;
+    const butiker = [...new Set(this._alla.map((r) => r.butik))].sort((a, b) => a.localeCompare(b, "sv"));
+    this._butik.replaceChildren(new Option("Alla butiker", ""), ...butiker.map((b) => new Option(b, b)));
+    this._butik.value = butiker.includes(vald) ? vald : "";
+    this._visa_sok();
+  }
+
+  _bygg() {
+    const flik = (id, text) =>
+      el("button", { type: "button", role: "tab", id: `flik-${id}`, "aria-controls": id, onclick: () => this._byt(id) }, text);
+    this._knapp = el("button", { type: "button", onclick: () => this._hass.callWS({ type: `${DOMAN}/hamta` }) }, "Hämta nu");
+    this._status = el("p", { className: "status", "aria-live": "polite" }, "Läser in …");
+    this._lista = el("div", { id: "lista", role: "tabpanel", "aria-labelledby": "flik-lista" });
+
+    const rita = () => this._visa_sok();
+    this._q = el("input", { type: "search", placeholder: "Sök vara, märke eller kategori", "aria-label": "Sök", oninput: rita });
+    this._butik = el("select", { "aria-label": "Butik", onchange: rita }, new Option("Alla butiker", ""));
+    this._sortera = el("select", { "aria-label": "Sortering", onchange: rita },
+      new Option("Lägst jämförpris", "jfr"), new Option("Lägst pris", "styckpris"), new Option("Namn", "namn"));
+    this._dolj = el("input", { type: "checkbox", onchange: rita });
+    this._antal = el("p", { className: "status", "aria-live": "polite" });
+    this._traffar = el("div", { className: "lista" });
+    this._sok = el("div", { id: "sok", role: "tabpanel", "aria-labelledby": "flik-sok" },
+      el("form", { onsubmit: (e) => e.preventDefault() }, this._q, this._butik, this._sortera,
+        el("label", {}, this._dolj, "Dölj medlemspriser")),
+      this._antal, el("section", {}, this._traffar));
+
+    this.shadowRoot.append(
+      el("style", {}, STIL),
+      el("header", {},
+        el("div", { className: "topp" },
+          el("button", {
+            type: "button", className: "meny", "aria-label": "Öppna menyn",
+            onclick: () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })),
+          }, "☰"),
+          el("h1", {}, "Erbjudanden"), this._knapp),
+        el("div", { className: "flikar", role: "tablist" }, flik("lista", "Inköpslistan"), flik("sok", "Sök"))),
+      el("main", {}, this._status, this._lista, this._sok));
+    this._byt("lista");
+  }
+
+  _byt(id) {
+    for (const panel of [this._lista, this._sok]) {
+      panel.hidden = panel.id !== id;
+      this.shadowRoot.getElementById(`flik-${panel.id}`).setAttribute("aria-selected", String(panel.id === id));
+    }
+  }
+
+  _visa_status() {
+    const d = this._data;
+    this._knapp.disabled = d.hamtar;
+    this._knapp.textContent = d.hamtar ? "Hämtar …" : "Hämta nu";
+    const fel = d.butiker.filter((b) => b.fel).map((b) =>
+      el("span", { className: "fel" }, `${b.namn} kunde inte hämtas: ${b.fel}` +
+        (b.hamtad ? `. Visar erbjudanden från ${tid(b.hamtad)}.` : "")));
+    this._status.replaceChildren(
+      d.senast ? `${d.antal} erbjudanden, senast hämtade ${tid(d.senast)}.` : "Inga erbjudanden är hämtade än.", ...fel);
+  }
+
+  _visa_listan() {
+    const d = this._data;
+    const info = el("p", { className: "status" }, `Inköpslista: ${d.lista_namn}. `,
+      el("a", { href: `/config/integrations/integration/${DOMAN}` }, "Byt lista eller butiker"));
+    if (!d.lista_ok) info.append(el("span", { className: "fel" }, "Listan går inte att läsa just nu."));
+
+    const med = d.rader.filter((r) => r.traffar.length || r.mojliga.length);
+    med.sort((a, b) => !a.traffar.length - !b.traffar.length); // säkra träffar först
+    const utan = d.rader.filter((r) => !r.traffar.length && !r.mojliga.length).map((r) => r.rad);
+    const kort = med.map((r) => el("section", {}, el("h2", {}, r.rad),
+      ...r.traffar.slice(0, 3).map((e) => this._rad(e)),
+      this._fall_ut(`${r.rad}|fler`, `Visa ${r.traffar.length - 3} till`, r.traffar.slice(3)),
+      this._fall_ut(`${r.rad}|mojliga`, `Möjliga träffar (${r.mojliga.length})`, r.mojliga)));
+    if (utan.length) kort.push(el("section", {}, el("h2", {}, "Inga erbjudanden på"), utan.join(", ")));
+    if (!d.rader.length && d.lista_ok) kort.push(el("section", {}, "Inköpslistan är tom."));
+    this._lista.replaceChildren(info, ...kort);
+  }
+
+  _fall_ut(nyckel, rubrik, erbjudanden) {
+    if (!erbjudanden.length) return null;
+    const d = el("details", { open: this._oppna.has(nyckel) }, el("summary", {}, rubrik), ...erbjudanden.map((e) => this._rad(e)));
+    d.addEventListener("toggle", () => this._oppna[d.open ? "add" : "delete"](nyckel));
+    return d;
+  }
+
+  _visa_sok() {
+    const ord = this._q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const k = this._sortera.value;
+    const L = this._alla.filter((r) => ord.every((o) => r.sok.includes(o) || r.sok_kategori.includes(` ${o}`)) &&
+      (!this._butik.value || r.butik === this._butik.value) && !(this._dolj.checked && r.medlem));
+    L.sort((x, y) => k === "namn" ? x.namn.localeCompare(y.namn, "sv")
+      : (x[k] == null) - (y[k] == null) ||
+        (k === "jfr" ? (x.jfr_enhet || "").localeCompare(y.jfr_enhet || "") : 0) || x[k] - y[k]);
+    this._antal.textContent = `${L.length} träffar` + (L.length > MAX_RADER ? `, visar de första ${MAX_RADER}` : "");
+    this._traffar.replaceChildren(...L.slice(0, MAX_RADER).map((e) => this._rad(e)));
+    this._traffar.parentElement.hidden = !L.length;
+  }
+
+  _rad(e) {
+    const giltig = e.till ? `Till ${dag(e.till)}` : "";
+    return el("div", { className: "e" },
+      el("div", {}, e.namn,
+        el("small", {}, [e.marke, e.storlek].filter(Boolean).join(" · ")),
+        el("small", {}, [e.butik, giltig].filter(Boolean).join(" · ")),
+        e.villkor ? el("small", { className: "villkor", title: e.villkor }, e.villkor) : null),
+      el("div", { className: "pris" }, el("b", {}, e.erbjudande || "Se butik"),
+        e.jfr == null ? null : el("small", {}, `Jfr ${kr(e.jfr)}/${e.jfr_enhet || "?"}`),
+        e.ordinarie == null ? null : el("small", {}, `Ord. ${kr(e.ordinarie)}`),
+        e.medlem ? el("small", {}, "Medlemspris") : null));
+  }
+}
+
+customElements.define("matbutikserbjudanden-panel", MatbutikserbjudandenPanel);

@@ -1,0 +1,107 @@
+{
+  "title": "Grocery store offers",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Grocery store offers",
+        "description": "Offers are fetched every day at 06:00 and matched against the items on your shopping list.",
+        "data": {
+          "inkopslista": "Shopping list",
+          "butiker": "Stores",
+          "webblasare": "Browser for Coop"
+        },
+        "data_description": {
+          "webblasare": "Address of a Chromium with remote debugging, for example http://192.168.1.10:9222. Only needed for Coop."
+        }
+      }
+    },
+    "error": {
+      "ingen_butik": "Select at least one store.",
+      "webblasare_kravs": "Coop requires a browser. Enter its address or deselect Coop.",
+      "webblasare_svarar_inte": "The browser does not respond at that address."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Grocery store offers",
+        "description": "Offers are fetched every day at 06:00 and matched against the items on your shopping list.",
+        "data": {
+          "inkopslista": "Shopping list",
+          "butiker": "Stores",
+          "webblasare": "Browser for Coop"
+        },
+        "data_description": {
+          "webblasare": "Address of a Chromium with remote debugging, for example http://192.168.1.10:9222. Only needed for Coop."
+        }
+      }
+    },
+    "error": {
+      "ingen_butik": "Select at least one store.",
+      "webblasare_kravs": "Coop requires a browser. Enter its address or deselect Coop.",
+      "webblasare_svarar_inte": "The browser does not respond at that address."
+    }
+  },
+  "entity": {
+    "button": {
+      "hamta_nu": {
+        "name": "Fetch now"
+      }
+    },
+    "sensor": {
+      "pa_listan": {
+        "name": "Offers on shopping list",
+        "unit_of_measurement": "items"
+      },
+      "antal": {
+        "name": "Current offers",
+        "unit_of_measurement": "offers"
+      },
+      "senast_hamtad": {
+        "name": "Last fetched"
+      }
+    }
+  },
+  "selector": {
+    "sortera": {
+      "options": {
+        "jfr": "Lowest unit price",
+        "pris": "Lowest price",
+        "namn": "Name",
+        "butik": "Store"
+      }
+    }
+  },
+  "services": {
+    "sok": {
+      "name": "Search offers",
+      "description": "Searches this week's offers and returns the matches.",
+      "fields": {
+        "text": {
+          "name": "Text",
+          "description": "Words that must all be present in the offer."
+        },
+        "butik": {
+          "name": "Store",
+          "description": "Only stores whose name contains the text."
+        },
+        "max_pris": {
+          "name": "Maximum price",
+          "description": "Maximum price per item or kilo."
+        },
+        "medlem": {
+          "name": "Member prices",
+          "description": "Include offers that require membership."
+        },
+        "sortera": {
+          "name": "Sort by",
+          "description": "Order of the matches."
+        },
+        "max_antal": {
+          "name": "Maximum results",
+          "description": "Maximum number of matches returned."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "entity": {
+    "button": {"hamta_nu": {"default": "mdi:cart-arrow-down"}},
+    "sensor": {
+      "pa_listan": {"default": "mdi:cart-percent"},
+      "antal": {"default": "mdi:tag-multiple"}
+    }
+  },
+  "services": {"sok": {"service": "mdi:tag-search"}}
+}

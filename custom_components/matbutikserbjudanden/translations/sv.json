@@ -1,0 +1,107 @@
+{
+  "title": "Matbutikserbjudanden",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Matbutikserbjudanden",
+        "description": "Erbjudandena hämtas varje dag kl. 06:00 och matchas mot raderna i din inköpslista.",
+        "data": {
+          "inkopslista": "Inköpslista",
+          "butiker": "Butiker",
+          "webblasare": "Webbläsare för Coop"
+        },
+        "data_description": {
+          "webblasare": "Adress till en Chromium med fjärrstyrning, till exempel http://192.168.1.10:9222. Behövs bara för Coop."
+        }
+      }
+    },
+    "error": {
+      "ingen_butik": "Välj minst en butik.",
+      "webblasare_kravs": "Coop kräver en webbläsare. Fyll i adressen eller avmarkera Coop.",
+      "webblasare_svarar_inte": "Webbläsaren svarar inte på den adressen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Matbutikserbjudanden",
+        "description": "Erbjudandena hämtas varje dag kl. 06:00 och matchas mot raderna i din inköpslista.",
+        "data": {
+          "inkopslista": "Inköpslista",
+          "butiker": "Butiker",
+          "webblasare": "Webbläsare för Coop"
+        },
+        "data_description": {
+          "webblasare": "Adress till en Chromium med fjärrstyrning, till exempel http://192.168.1.10:9222. Behövs bara för Coop."
+        }
+      }
+    },
+    "error": {
+      "ingen_butik": "Välj minst en butik.",
+      "webblasare_kravs": "Coop kräver en webbläsare. Fyll i adressen eller avmarkera Coop.",
+      "webblasare_svarar_inte": "Webbläsaren svarar inte på den adressen."
+    }
+  },
+  "entity": {
+    "button": {
+      "hamta_nu": {
+        "name": "Hämta nu"
+      }
+    },
+    "sensor": {
+      "pa_listan": {
+        "name": "Erbjudanden på inköpslistan",
+        "unit_of_measurement": "rader"
+      },
+      "antal": {
+        "name": "Aktuella erbjudanden",
+        "unit_of_measurement": "erbjudanden"
+      },
+      "senast_hamtad": {
+        "name": "Senast hämtad"
+      }
+    }
+  },
+  "selector": {
+    "sortera": {
+      "options": {
+        "jfr": "Lägst jämförpris",
+        "pris": "Lägst pris",
+        "namn": "Namn",
+        "butik": "Butik"
+      }
+    }
+  },
+  "services": {
+    "sok": {
+      "name": "Sök erbjudanden",
+      "description": "Söker bland veckans erbjudanden och returnerar träffarna.",
+      "fields": {
+        "text": {
+          "name": "Text",
+          "description": "Ord som alla måste finnas i erbjudandet."
+        },
+        "butik": {
+          "name": "Butik",
+          "description": "Bara butiker vars namn innehåller texten."
+        },
+        "max_pris": {
+          "name": "Högsta pris",
+          "description": "Högsta pris per styck eller kilo."
+        },
+        "medlem": {
+          "name": "Medlemspriser",
+          "description": "Ta med erbjudanden som kräver medlemskap."
+        },
+        "sortera": {
+          "name": "Sortering",
+          "description": "Ordning på träffarna."
+        },
+        "max_antal": {
+          "name": "Max antal",
+          "description": "Högsta antal träffar som returneras."
+        }
+      }
+    }
+  }
+}
