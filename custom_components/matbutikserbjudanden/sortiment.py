@@ -420,6 +420,30 @@ def jamfor(rader: list[str], poster, erbjudanden: list[list[dict]], fulla: list[
     return {"rader": ut, "lista": summera(ut, fulla)}
 
 
+_IDENTITET = ("butik", "namn", "marke", "storlek")
+
+
+def identitet(e: dict) -> dict:
+    """Det som pekar ut en vara, oberoende av vad den kostar just nu."""
+    return {f: e.get(f) or "" for f in _IDENTITET}
+
+
+def hitta_vald(vald: dict, varor: list[dict]) -> dict | None:
+    """Den valda varan med dagens lägsta pris, eller None om den inte finns längre."""
+    samma = [e for e in varor if identitet(e) == vald]
+    return min(samma, key=lambda e: (e["jfr"] is None, e["jfr"] or 0, e["till"] is None), default=None)
+
+
+def varor_for(rad_: str, poster: list[dict], erbjudanden: list[dict]) -> list[dict]:
+    """Alla varor som passar raden, en gång var, billigast först."""
+    ut: dict[tuple, dict] = {}
+    for e in matchning.matcha([rad_], poster)[0]["traffar"] + erbjudanden:
+        nyckel = tuple(identitet(e).values())
+        if nyckel not in ut or (e["jfr"] or 1e9) < (ut[nyckel]["jfr"] or 1e9):
+            ut[nyckel] = e
+    return sorted(ut.values(), key=lambda e: (e["jfr"] is None, e["jfr_enhet"] or "", e["jfr"] or 0))
+
+
 def jamfor_rad(rad_: str, poster: list[dict], erbjudanden: list[dict]) -> dict:
     """Billigaste varan i varje butik, efter jämförpris i den enhet som flest butiker använder."""
     egna = matchning.matcha([rad_], poster, alias=False)[0]["traffar"]

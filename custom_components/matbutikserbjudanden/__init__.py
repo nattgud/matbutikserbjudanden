@@ -17,7 +17,7 @@ from homeassistant.loader import async_get_integration
 
 from . import markning, websocket
 from .const import CONF_LISTA, DOMAIN
-from .coordinator import Erbjudanden, ErbjudandenEntry, lager
+from .coordinator import Erbjudanden, ErbjudandenEntry, lager, vallager
 from .matchning import SORTERING
 from .priser import prislager
 
@@ -82,3 +82,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ErbjudandenEntry) -> No
     await markning.async_skriv(hass, entry.options[CONF_LISTA], None)
     await lager(hass).async_remove()
     await prislager(hass).async_remove()
+    await vallager(hass).async_remove()

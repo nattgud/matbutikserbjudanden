@@ -42,6 +42,7 @@ _LOGGER = logging.getLogger(__name__)
 SIGNAL_UPPDATERAD = f"{DOMAIN}_uppdaterad"
 NYTT_FORSOK = timedelta(hours=1)
 MAX_FORSOK = 3
+MAX_VAROR = 150  # så många varor att välja bland för en rad
 
 type ErbjudandenEntry = ConfigEntry[Erbjudanden]
 
@@ -52,6 +53,10 @@ def butiks_id(kedja: str, id_: str) -> str:
 
 def lager(hass: HomeAssistant) -> Store:
     return Store(hass, 1, DOMAIN)
+
+
+def vallager(hass: HomeAssistant) -> Store:
+    return Store(hass, 1, f"{DOMAIN}_val")
 
 
 def senaste_tillfalle(nu: datetime) -> datetime:
@@ -68,8 +73,11 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
     def __init__(self, hass: HomeAssistant, entry: ErbjudandenEntry) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         self.lista: str = entry.options[CONF_LISTA]
-        self._skriver: bool = entry.options.get(CONF_BESKRIVNINGAR, False)
+        self._skriver: bool = entry.options.get(CONF_BESKRIVNINGAR, True)
         self._skrivlas = asyncio.Lock()
+        self._skrivfel: str | None = None
+        self._vallager = vallager(hass)
+        self._valda: dict[str, dict] = {}  # rad -> varan som användaren har valt
         self._webblasare: str = entry.options.get(CONF_WEBBLASARE, "")
         valda = set(entry.options[CONF_BUTIKER])
         self._butiker = [b for b in BUTIKER if butiks_id(b[1], b[2]) in valda]
@@ -93,6 +101,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         sparat = await self._lager.async_load() or {}
         self._sparat = {i: sparat[i] for _, k, b in self._butiker
                         if (i := butiks_id(k, b)) in sparat}
+        self._valda = await self._vallager.async_load() or {}
         self._bygg_index()
         await self.priser.async_starta()
         await self.async_rakna_om()
@@ -241,7 +250,10 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         rader = await self._async_las_lista()
         if rader is not None:
             self._rader = rader
-        lasta, aktuella = self._rader, self._aktuella()
+            if borta := self._valda.keys() - set(rader):
+                self._valda = {r: v for r, v in self._valda.items() if r not in borta}
+                await self._vallager.async_save(self._valda)
+        lasta, aktuella, valda = self._rader, self._aktuella(), dict(self._valda)
         idag = dt_util.now().date()
 
         def _rakna() -> tuple[list[dict], dict]:
@@ -249,6 +261,11 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
             jamforelse = sortiment.jamfor(
                 lasta, lambda g: matchning.aktuella(self.priser.poster(g), idag),
                 [r["traffar"] for r in matchade], [k.butik for k in self.priser.kallor])
+            for m, r in zip(matchade, jamforelse["rader"], strict=True):
+                r["vald"] = vald = valda.get(r["rad"])
+                r["valt"] = vald and sortiment.hitta_vald(vald, [
+                    *m["traffar"], *m["mojliga"],
+                    *(p["erbjudande"] for p in matchning.aktuella(self.priser.poster(r["grupper"]), idag))])
             return matchade, jamforelse
 
         matchade, self._jamforelse = await self.hass.async_add_executor_job(_rakna)
@@ -265,10 +282,36 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
             while skrivet is not self._jamforelse:  # den kan ha räknats om medan vi skrev
                 skrivet = self._jamforelse
                 texter = {
-                    r["rad"]: beskrivning.text(r["butiker"], butiker.kr) for r in skrivet["rader"]
+                    r["rad"]: beskrivning.text(r["butiker"], butiker.kr, r["valt"])
+                    for r in skrivet["rader"]
                     # Medan priserna hämtas får en tidigare text stå kvar.
-                    if r["butiker"] or not self.priser.vantar(r["grupper"])}
-                await markning.async_skriv(self.hass, self.lista, texter if self._skriver else None)
+                    if r["butiker"] or r["valt"] or not self.priser.vantar(r["grupper"])}
+                fel = await markning.async_skriv(
+                    self.hass, self.lista, texter if self._skriver else None)
+                if fel != self._skrivfel:
+                    self._skrivfel = fel
+                    if fel:
+                        _LOGGER.warning("Kunde inte skriva beskrivningar i %s: %s", self.lista, fel)
+                    self._publicera()
+
+    async def async_valj(self, rad: str, vara: dict | None) -> None:
+        """Bestämmer vilken vara som gäller för raden. None tar bort valet."""
+        if vara is None:
+            self._valda.pop(rad, None)
+        else:
+            self._valda[rad] = sortiment.identitet(vara)
+        await self._vallager.async_save(self._valda)
+        await self.async_rakna_om()
+
+    async def async_varor(self, rad: str) -> list[dict]:
+        """Alla varor som går att välja för raden."""
+        idag, aktuella = dt_util.now().date(), self._aktuella()
+
+        def _varor() -> list[dict]:
+            poster = matchning.aktuella(self.priser.poster(sortiment.grupper_for(rad)), idag)
+            return sortiment.varor_for(rad, poster, matchning.matcha([rad], aktuella)[0]["traffar"])
+
+        return (await self.hass.async_add_executor_job(_varor))[:MAX_VAROR]
 
     @callback
     def _publicera(self, rader: list[dict] | None = None, lista_ok: bool | None = None) -> None:
@@ -291,6 +334,9 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
                 "lista": self._jamforelse["lista"],
                 "kallor": self.priser.status(),
             },
+            "beskrivningar": {
+                "pa": self._skriver, "stods": markning.har_beskrivningar(self.hass, self.lista),
+                "fel": self._skrivfel},
             "lista": self.lista,
             "lista_namn": lista.name if lista else self.lista,
             "lista_ok": tidigare["lista_ok"] if lista_ok is None else lista_ok,

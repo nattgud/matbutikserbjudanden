@@ -15,7 +15,7 @@ from .coordinator import SIGNAL_UPPDATERAD, Erbjudanden
 
 @callback
 def async_registrera(hass: HomeAssistant) -> None:
-    for kommando in (ws_prenumerera, ws_erbjudanden, ws_hamta):
+    for kommando in (ws_prenumerera, ws_erbjudanden, ws_hamta, ws_varor, ws_valj):
         websocket_api.async_register_command(hass, kommando)
 
 
@@ -53,4 +53,25 @@ def ws_erbjudanden(hass, connection, msg) -> None:
 def ws_hamta(hass, connection, msg) -> None:
     if k := _koordinator(hass):
         k.async_borja_hamta()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/varor", vol.Required("rad"): str})
+@websocket_api.async_response
+async def ws_varor(hass, connection, msg) -> None:
+    """Alla varor som går att välja för en rad."""
+    k = _koordinator(hass)
+    connection.send_result(msg["id"], await k.async_varor(msg["rad"]) if k else [])
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/valj", vol.Required("rad"): str,
+    vol.Required("vara"): vol.Any(None, vol.Schema(
+        {vol.Required(f): vol.Any(str, None) for f in ("butik", "namn", "marke", "storlek")}))})
+@websocket_api.async_response
+async def ws_valj(hass, connection, msg) -> None:
+    """Väljer vilken vara som gäller för en rad, eller tar bort valet."""
+    if k := _koordinator(hass):
+        await k.async_valj(msg["rad"], msg["vara"])
     connection.send_result(msg["id"])

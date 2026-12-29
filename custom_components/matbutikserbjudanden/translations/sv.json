@@ -13,15 +13,14 @@
         },
         "data_description": {
           "webblasare": "Adress till en Chromium med fjärrstyrning, till exempel http://192.168.1.10:9222. Behövs bara för Coop.",
-          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där."
+          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där. Görs bara om listan har stöd för beskrivningar."
         }
       }
     },
     "error": {
       "ingen_butik": "Välj minst en butik.",
       "webblasare_kravs": "Coop kräver en webbläsare. Fyll i adressen eller avmarkera Coop.",
-      "webblasare_svarar_inte": "Webbläsaren svarar inte på den adressen.",
-      "saknar_beskrivningar": "Listan har inte stöd för beskrivningar. Välj till exempel en lokal att-göra-lista, eller stäng av valet."
+      "webblasare_svarar_inte": "Webbläsaren svarar inte på den adressen."
     }
   },
   "options": {
@@ -37,15 +36,14 @@
         },
         "data_description": {
           "webblasare": "Adress till en Chromium med fjärrstyrning, till exempel http://192.168.1.10:9222. Behövs bara för Coop.",
-          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där."
+          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där. Görs bara om listan har stöd för beskrivningar."
         }
       }
     },
     "error": {
       "ingen_butik": "Välj minst en butik.",
       "webblasare_kravs": "Coop kräver en webbläsare. Fyll i adressen eller avmarkera Coop.",
-      "webblasare_svarar_inte": "Webbläsaren svarar inte på den adressen.",
-      "saknar_beskrivningar": "Listan har inte stöd för beskrivningar. Välj till exempel en lokal att-göra-lista, eller stäng av valet."
+      "webblasare_svarar_inte": "Webbläsaren svarar inte på den adressen."
     }
   },
   "entity": {

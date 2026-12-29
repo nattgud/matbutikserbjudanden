@@ -35,7 +35,7 @@ _FORVALDA = [butiks_id(k, i) for _, k, i in BUTIKER if k != "coop"]
 
 SCHEMA = vol.Schema({
     vol.Required(CONF_LISTA): EntitySelector(EntitySelectorConfig(domain="todo")),
-    vol.Optional(CONF_BESKRIVNINGAR, default=False): BooleanSelector(),
+    vol.Optional(CONF_BESKRIVNINGAR, default=True): BooleanSelector(),
     vol.Required(CONF_BUTIKER, default=_FORVALDA): SelectSelector(SelectSelectorConfig(
         options=_ALLA, multiple=True, mode=SelectSelectorMode.LIST)),
     vol.Optional(CONF_WEBBLASARE): TextSelector(),
@@ -45,8 +45,6 @@ SCHEMA = vol.Schema({
 async def _kontrollera(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
     if not data[CONF_BUTIKER]:
         return {CONF_BUTIKER: "ingen_butik"}
-    if data.get(CONF_BESKRIVNINGAR) and markning.har_beskrivningar(hass, data[CONF_LISTA]) is False:
-        return {CONF_BESKRIVNINGAR: "saknar_beskrivningar"}
     if any(b.startswith("coop:") for b in data[CONF_BUTIKER]):
         if not data.get(CONF_WEBBLASARE):
             return {CONF_WEBBLASARE: "webblasare_kravs"}

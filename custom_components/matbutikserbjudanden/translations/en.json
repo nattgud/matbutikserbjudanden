@@ -13,15 +13,14 @@
         },
         "data_description": {
           "webblasare": "Address of a Chromium with remote debugging, for example http://192.168.1.10:9222. Only needed for Coop.",
-          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish."
+          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish. Only done if the list supports descriptions."
         }
       }
     },
     "error": {
       "ingen_butik": "Select at least one store.",
       "webblasare_kravs": "Coop requires a browser. Enter its address or deselect Coop.",
-      "webblasare_svarar_inte": "The browser does not respond at that address.",
-      "saknar_beskrivningar": "This list does not support descriptions. Choose for example a local to-do list, or turn this off."
+      "webblasare_svarar_inte": "The browser does not respond at that address."
     }
   },
   "options": {
@@ -37,15 +36,14 @@
         },
         "data_description": {
           "webblasare": "Address of a Chromium with remote debugging, for example http://192.168.1.10:9222. Only needed for Coop.",
-          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish."
+          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish. Only done if the list supports descriptions."
         }
       }
     },
     "error": {
       "ingen_butik": "Select at least one store.",
       "webblasare_kravs": "Coop requires a browser. Enter its address or deselect Coop.",
-      "webblasare_svarar_inte": "The browser does not respond at that address.",
-      "saknar_beskrivningar": "This list does not support descriptions. Choose for example a local to-do list, or turn this off."
+      "webblasare_svarar_inte": "The browser does not respond at that address."
     }
   },
   "entity": {

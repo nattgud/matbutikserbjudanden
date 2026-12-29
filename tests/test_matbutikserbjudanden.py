@@ -271,6 +271,32 @@ class Beskrivningar(unittest.TestCase):
                   text(self.ORDINARIE | {"butik": "Coop (hemleverans)", "jfr": 1249.5})):
             self.assertTrue(beskrivning.ar_var(t), t)
 
+    def test_valt(self):
+        for e, text in (
+                (self.ERBJUDANDE | {"namn": "Smör (Valio)"},
+                 "🏷️ Valt: ICA Maxi, 50 kr/kg (Smör Valio, 2 för 50 kr max 1, till 3 jan, medlemspris)"),
+                (self.ORDINARIE | {"namn": "Mjölk"}, "🏷️ Valt: City Gross, 10,83 kr/l (Mjölk)"),
+                ({"butik": "Lidl", "namn": "Ost", "jfr": None, "jfr_enhet": None, "erbjudande": "19,90/st", "till": None},
+                 "🏷️ Valt: Lidl, 19,90/st (Ost)")):
+            self.assertEqual(beskrivning.text([self.ORDINARIE], butiker.kr, e), text)
+            self.assertTrue(beskrivning.ar_var(text))
+            self.assertFalse(beskrivning.ar_var(text + " köp två"))
+
+    def test_hitta_vald(self):
+        def vara(namn, jfr, till=None, marke=None):
+            return butiker.rad(namn=namn, butik="A", marke=marke, pris=jfr, jfr=jfr, jfr_enhet="kg", till=till)
+        varor = [vara("Smör", 90), vara("Smör", 60, "2027-01-03"), vara("Smör", 40, marke="X")]
+        vald = sortiment.identitet(varor[0])
+        self.assertEqual(sortiment.hitta_vald(vald, varor)["jfr"], 60)  # erbjudandet på samma vara
+        self.assertEqual(sortiment.hitta_vald(vald, varor[:1])["jfr"], 90)  # när det har gått ut
+        self.assertIsNone(sortiment.hitta_vald(vald, varor[2:]))
+
+    def test_varor_for(self):
+        poster = [matchning.indexera(butiker.rad(namn=n, butik="A", pris=j, jfr=j, jfr_enhet="l"))
+                  for n, j in (("Mjölk", 15), ("Mjölk", 12), ("Lättmjölk", 10), ("Juice", 5))]
+        self.assertEqual([(e["namn"], e["jfr"]) for e in sortiment.varor_for("mjölk", poster, [])],
+                         [("Lättmjölk", 10), ("Mjölk", 12)])
+
     def test_ror_inte_egna_beskrivningar(self):
         var = beskrivning.text([self.ORDINARIE], butiker.kr)
         for t in ("Laktosfri", "", None, var + " köp två", var + "\nLaktosfri", "Laktosfri\n" + var):

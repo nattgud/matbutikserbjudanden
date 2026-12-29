@@ -62,11 +62,14 @@ response_variable: svar
 
 ## Billigaste butiken direkt i listan
 
-Slå på *Visa billigaste butiken i listan* i integrationens inställningar. Då står det under varje vara i
-Home Assistants vanliga listvy, till exempel:
+Under varje vara i Home Assistants vanliga listvy står till exempel:
 
 > 🏷️ Billigast: ICA Maxi Kristianstad, 50 kr/kg (2 för 50 kr, till 3 jan)
 
+- Vill du hellre köpa en annan vara trycker du på *Välj* vid den i panelen. Då står den i listan i stället,
+  med dagens pris, tills du tar bort valet eller varan lämnar listan. *Hela listan* och sensorn räknar
+  fortfarande med det billigaste.
+- Stäng av det med *Visa billigaste butiken i listan* i integrationens inställningar.
 - Kräver en lista med beskrivningar, till exempel en lokal att-göra-lista, Google Tasks, Todoist eller
   Bring. Home Assistants inbyggda *Shopping list* har inga.
 - Beskrivningar du själv har skrivit ändras aldrig. Lägger du till egen text efter vår blir den din.
@@ -96,8 +99,8 @@ Så hålls antalet anrop nere:
 - Varugrupper som har stått på listan minst två av de senaste åtta veckorna hämtas i förväg på
   måndagsmorgonen.
 - Butiker på samma webbplats hämtas en i taget. ICA säger ifrån vid täta besök, så dit går högst fyra
-  anrop per tio minuter. En ny vara hinner med direkt, men en ny lista med många sorters varor kan ta
-  någon timme innan alla ICA-priser är på plats.
+  anrop per tio minuter. En ny vara hinner med direkt, men en lista med 30 olika varor kan ta ett par
+  timmar första gången innan alla ICA-priser är på plats. Panelen visar hur långt den har kommit.
 - Säger en butik ifrån väntar integrationen 1 timme, sedan 6 och sedan 24.
 
 ## Bra att veta

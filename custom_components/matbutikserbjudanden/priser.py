@@ -7,6 +7,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
+from time import time
 from typing import Any
 from zlib import crc32
 
@@ -24,7 +25,7 @@ from .const import DOMAIN, HAMTA_TIMME
 _LOGGER = logging.getLogger(__name__)
 
 SAMLA = 4  # sekunder att vänta in fler nya rader innan hämtningen börjar
-MELLAN_KATEGORIER = 3  # sekunder
+MELLAN_KATEGORIER = 0.5  # sekunder, utöver pausen före varje anrop
 # Högst så många anrop på så många sekunder. ICA säger ifrån efter ungefär sex på några minuter.
 TAKT = {"ica": (4, 600)}
 SPARA_EFTER = 30
@@ -94,6 +95,8 @@ class Priser:
         self._trad = sparat.get("trad", {})
         self._vanor = sparat.get("vanor", {})
         self._fel = sparat.get("fel", {})
+        # Sparas, så att gränsen gäller även efter en omstart.
+        self._anrop = sparat.get("anrop", {})
         egna = {k.nyckel for k in self.kallor}
         grans = dt_util.utcnow() - GLOM_EFTER
         self._kategorier = {
@@ -144,6 +147,16 @@ class Priser:
             self._avbryt_start()
             self._avbryt_start = None
 
+    def _grupper(self) -> list[str]:
+        """Grupperna att ha priser för. Först de på listan, och bland dem de som saknar pris helt."""
+        def har_pris(grupp: str) -> bool:
+            return any(f"{k.nyckel}|{kat}" in self._kategorier
+                       for k in self.kallor for kat in k.kategorier(grupp))
+
+        ut = [*sorted(self._pa_listan, key=lambda g: (g in sortiment.GRUPPER and har_pris(g), g)),
+              *sorted(vanor.vanliga(self._vanor) - self._pa_listan)]
+        return [g for g in ut if g in sortiment.GRUPPER]
+
     def _saknas(self, kalla: Kalla) -> list:
         """Kategorier att hämta nu: först de på listan, sedan de som brukar stå där."""
         nu = dt_util.now()
@@ -153,9 +166,7 @@ class Priser:
             return []
         grans = vanor.veckostart(nu, HAMTA_TIMME)
         ut = []
-        for grupp in [*sorted(self._pa_listan), *sorted(vanor.vanliga(self._vanor) - self._pa_listan)]:
-            if grupp not in sortiment.GRUPPER:
-                continue
+        for grupp in self._grupper():
             for kat in kalla.kategorier(grupp):
                 sparad = self._kategorier.get(f"{kalla.nyckel}|{kat}", {})
                 if kat not in ut and not vanor.ar_farsk(sparad.get("hamtad"), grans):
@@ -186,7 +197,6 @@ class Priser:
                             break
                         kat = saknas[0]
                         varor = await self._async_hamta(kalla, kat)
-                        await asyncio.sleep(MELLAN_KATEGORIER)
                 except Exception as fel:  # noqa: BLE001 - en trasig butik ska inte stoppa resten
                     self._notera_fel(kalla, fel)
                     break
@@ -201,6 +211,7 @@ class Priser:
                 self._index[nyckel] = await self._hass.async_add_executor_job(_indexera, varor)
                 self._spara_snart()
                 self._vid_nytt()
+                await asyncio.sleep(MELLAN_KATEGORIER)
         finally:
             self._arbetar.discard(kalla.nyckel)
             self._vid_nytt()
@@ -210,12 +221,12 @@ class Priser:
         if kedja not in TAKT:
             return
         antal, period = TAKT[kedja]
-        klocka = self._hass.loop.time
         tider = self._anrop.setdefault(kedja, [])
         if len(tider) >= antal:
-            await asyncio.sleep(max(0, tider[-antal] + period - klocka()))
-        tider.append(klocka())
+            await asyncio.sleep(max(0, min(period, tider[-antal] + period - time())))
+        tider.append(time())
         del tider[:-antal]
+        self._spara_snart()
 
     @callback
     def _notera_fel(self, kalla: Kalla, fel: Exception) -> None:
@@ -279,7 +290,7 @@ class Priser:
     # ---------- Sparning ----------
 
     def _data(self) -> dict:
-        return {"trad": self._trad, "vanor": self._vanor, "fel": self._fel,
+        return {"trad": self._trad, "vanor": self._vanor, "fel": self._fel, "anrop": self._anrop,
                 "kategorier": dict(self._kategorier)}
 
     @callback
@@ -305,11 +316,22 @@ class Priser:
                 ut += self._index[n]
         return ut
 
-    def vantar(self, grupper: list[str]) -> bool:
-        """Om priser för grupperna är på väg just nu."""
-        return any(
-            f"{k.nyckel}|{kat}" not in self._kategorier
-            for k in self.kallor if k.nyckel in self._arbetar for g in grupper for kat in k.kategorier(g))
+    def vantar(self, grupper: list[str]) -> list[str]:
+        """Butikerna som priser för grupperna är på väg från."""
+        return [k.butik for k in self.kallor if k.nyckel in self._arbetar and any(
+            f"{k.nyckel}|{kat}" not in self._kategorier for g in grupper for kat in k.kategorier(g))]
+
+    def _klart(self, kedja: str) -> str | None:
+        """Ungefär när en kedja med begränsat antal anrop är färdig."""
+        if kedja not in TAKT:
+            return None
+        antal, period = TAKT[kedja]
+        kvar = sum(len(self._saknas(k)) + (k.nyckel not in self._trad)
+                   for k in self.kallor if k.kedja == kedja and k.nyckel in self._arbetar)
+        nu = time()
+        lediga = antal - sum(1 for t in self._anrop.get(kedja, []) if t + period > nu)
+        omgangar = max(0, -(-(kvar - lediga) // antal))
+        return (dt_util.utcnow() + timedelta(seconds=omgangar * period)).isoformat()
 
     def status(self) -> list[dict]:
         ut = []
@@ -317,6 +339,9 @@ class Priser:
             tider = [v["hamtad"] for n, v in self._kategorier.items() if n.startswith(f"{k.nyckel}|")]
             ut.append({"namn": k.butik, "kategorier": len(tider), "hamtad": max(tider, default=None),
                        "hamtar": k.nyckel in self._arbetar,
+                       "kvar": len(self._saknas(k)),
+                       "av": len({kat for g in self._grupper() for kat in k.kategorier(g)}),
+                       "klart": self._klart(k.kedja) if k.nyckel in self._arbetar else None,
                        "fel": self._fel.get(k.nyckel, {}).get("text")})
         return ut
 
