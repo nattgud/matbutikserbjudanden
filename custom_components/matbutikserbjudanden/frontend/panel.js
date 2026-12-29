@@ -48,6 +48,12 @@ h2+.e,.lista>.e:first-child{border-top:0}
 .pris b{font-weight:600}
 small{display:block;color:var(--secondary-text-color);font-size:13px}
 .villkor{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bast{font-weight:600}
+.bast small{font-weight:400}
+.marke{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;
+  background:var(--success-color,#2e7d32);color:var(--text-primary-color,#fff)}
+.summa{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--divider-color)}
+h2+.summa{border-top:0}
 details{border-top:1px solid var(--divider-color)}
 summary{cursor:pointer;padding:10px 0;color:var(--primary-color)}
 summary:focus-visible{outline-color:var(--primary-color)}
@@ -180,6 +186,10 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     const fel = d.butiker.filter((b) => b.fel).map((b) =>
       el("span", { className: "fel" }, `${b.namn} kunde inte hämtas: ${b.fel}` +
         (b.hamtad ? `. Visar erbjudanden från ${tid(b.hamtad)}.` : "")));
+    const vantar = d.butiker.filter((b) => b.vantar && !b.fel).map((b) => b.namn);
+    if (vantar.length) fel.push(el("small", {}, `${vantar.join(" och ")} hämtas nästa morgon, eftersom butiken bara tar emot automatiska besök då.`));
+    fel.push(...d.jamforelse.kallor.filter((k) => k.fel).map((k) =>
+      el("span", { className: "fel" }, `Ordinarie priser från ${k.namn} kunde inte hämtas: ${k.fel}. Nytt försök görs senare.`)));
     this._status.replaceChildren(
       d.senast ? `${d.antal} erbjudanden, senast hämtade ${tid(d.senast)}.` : "Inga erbjudanden är hämtade än.", ...fel);
   }
@@ -190,21 +200,49 @@ class MatbutikserbjudandenPanel extends HTMLElement {
       el("a", { href: `/config/integrations/integration/${DOMAN}` }, "Byt lista eller butiker"));
     if (!d.lista_ok) info.append(el("span", { className: "fel" }, "Listan går inte att läsa just nu."));
 
-    const med = d.rader.filter((r) => r.traffar.length || r.mojliga.length);
-    med.sort((a, b) => !a.traffar.length - !b.traffar.length); // säkra träffar först
-    const utan = d.rader.filter((r) => !r.traffar.length && !r.mojliga.length).map((r) => r.rad);
-    const kort = med.map((r) => el("section", {}, el("h2", {}, r.rad),
-      ...r.traffar.slice(0, 3).map((e) => this._rad(e)),
-      this._fall_ut(`${r.rad}|fler`, `Visa ${r.traffar.length - 3} till`, r.traffar.slice(3)),
+    // Raderna ligger i samma ordning i jämförelsen, utom i ögonblicket då listan ändras.
+    const priser = new Map(d.jamforelse.rader.map((r) => [r.rad, r]));
+    const rader = d.rader.map((r) => ({ ...r, pris: priser.get(r.rad) || { butiker: [] } }));
+    const syns = (r) => r.pris.butiker.length || r.pris.hamtar || r.traffar.length || r.mojliga.length;
+    const vikt = (r) => (r.pris.butiker.length || r.traffar.length ? 0 : r.pris.hamtar ? 1 : 2);
+    const kort = rader.filter(syns).sort((a, b) => vikt(a) - vikt(b)).map((r) => el("section", {},
+      el("h2", {}, r.rad),
+      r.pris.hamtar ? el("small", {}, r.pris.butiker.length ? "Priser från fler butiker hämtas efterhand …" : "Hämtar priser …") : null,
+      ...r.pris.butiker.slice(0, 4).map((e, i) => this._butiksrad(e, i === 0 && r.pris.butiker.length > 1)),
+      this._fall_ut(`${r.rad}|butiker`, `Visa ${r.pris.butiker.length - 4} butiker till`, r.pris.butiker.slice(4), (e) => this._butiksrad(e)),
+      this._fall_ut(`${r.rad}|alla`, `Alla erbjudanden (${r.traffar.length})`, r.traffar),
       this._fall_ut(`${r.rad}|mojliga`, `Möjliga träffar (${r.mojliga.length})`, r.mojliga)));
-    if (utan.length) kort.push(el("section", {}, el("h2", {}, "Inga erbjudanden på"), utan.join(", ")));
+    const utan = rader.filter((r) => !syns(r)).map((r) => r.rad);
+    if (utan.length) kort.push(el("section", {}, el("h2", {}, "Hittades inte"), utan.join(", ")));
+    if (d.jamforelse.lista.butiker.length > 1) kort.unshift(this._visa_summa(d.jamforelse.lista));
     if (!d.rader.length && d.lista_ok) kort.push(el("section", {}, "Inköpslistan är tom."));
     this._lista.replaceChildren(info, ...kort);
   }
 
-  _fall_ut(nyckel, rubrik, erbjudanden) {
+  // Vad de jämförbara raderna kostar i varje butik, omräknat till samma mängd.
+  _visa_summa(l) {
+    return el("section", {}, el("h2", {}, "Hela listan"),
+      ...l.butiker.map((b, i) => el("div", { className: "summa" },
+        el("div", { className: i ? "" : "bast" }, b.butik, i ? null : el("span", { className: "marke" }, "Billigast"),
+          el("small", {}, `Har ${b.antal} av ${l.av} varor, billigast på ${b.billigast}`)),
+        el("div", { className: "pris" }, el("b", {}, `ca ${kr(b.summa)}`)))),
+      el("small", {}, `Gäller de ${l.rader} varor som finns i alla butikerna ovan, räknat på samma mängd. ` +
+        `Köper du varje vara där den är billigast blir det ca ${kr(l.delat)}.`));
+  }
+
+  _butiksrad(e, bast) {
+    const kampanj = e.till ? `Erbjudande till ${dag(e.till)}` : "";
+    return el("div", { className: "e" },
+      el("div", {}, el("span", { className: bast ? "bast" : "" }, e.butik),
+        bast ? el("span", { className: "marke" }, "Billigast") : null,
+        el("small", {}, [e.namn, e.marke, e.storlek].filter(Boolean).join(" · ")),
+        el("small", {}, [kampanj, e.medlem ? "medlemspris" : ""].filter(Boolean).join(" · "))),
+      el("div", { className: "pris" }, el("b", {}, `${kr(e.jfr)}/${e.jfr_enhet}`), el("small", {}, e.erbjudande)));
+  }
+
+  _fall_ut(nyckel, rubrik, erbjudanden, rita = (e) => this._rad(e)) {
     if (!erbjudanden.length) return null;
-    const d = el("details", { open: this._oppna.has(nyckel) }, el("summary", {}, rubrik), ...erbjudanden.map((e) => this._rad(e)));
+    const d = el("details", { open: this._oppna.has(nyckel) }, el("summary", {}, rubrik), ...erbjudanden.map(rita));
     d.addEventListener("toggle", () => this._oppna[d.open ? "add" : "delete"](nyckel));
     return d;
   }

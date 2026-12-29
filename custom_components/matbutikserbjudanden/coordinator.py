@@ -25,7 +25,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import butiker, coop, matchning
+from . import butiker, coop, matchning, sortiment
 from .const import (
     BUTIKER,
     CONF_BUTIKER,
@@ -34,6 +34,7 @@ from .const import (
     DOMAIN,
     HAMTA_TIMME,
 )
+from .priser import Priser
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,8 +76,10 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         self._index: list[dict] = []
         self._rader: list[str] = []
         self._version = 0
+        self._jamforelse: dict = {"rader": [], "lista": sortiment.summera([], [])}
         self._hamtar = False
         self._avbryt_nytt_forsok: CALLBACK_TYPE | None = None
+        self.priser = Priser(hass, entry, self._butiker, self._webblasare, self._vid_nya_priser)
         self._rakna_om_snart = Debouncer(
             hass, _LOGGER, cooldown=1, immediate=False, function=self.async_rakna_om)
 
@@ -88,6 +91,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         self._sparat = {i: sparat[i] for _, k, b in self._butiker
                         if (i := butiks_id(k, b)) in sparat}
         self._bygg_index()
+        await self.priser.async_starta()
         await self.async_rakna_om()
 
         rensa = self.config_entry.async_on_unload
@@ -116,6 +120,10 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
 
     @callback
     def _vid_listandring(self, _handelse) -> None:
+        self._rakna_om_snart.async_schedule_call()
+
+    @callback
+    def _vid_nya_priser(self) -> None:
         self._rakna_om_snart.async_schedule_call()
 
     def _inaktuella(self) -> set[str]:
@@ -174,6 +182,8 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         misslyckade = set()
         for namn, kedja, id_ in valda:
             nyckel = butiks_id(kedja, id_)
+            if not butiker.far_hamtas(kedja, dt_util.utcnow()):
+                continue  # tas vid nästa schemalagda hämtning
             try:
                 if kedja == "coop":
                     kort = await coop.hamta_kort(
@@ -228,8 +238,18 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         rader = await self._async_las_lista()
         if rader is not None:
             self._rader = rader
-        matchade = await self.hass.async_add_executor_job(
-            matchning.matcha, self._rader, self._aktuella())
+        lasta, aktuella = self._rader, self._aktuella()
+        idag = dt_util.now().date()
+
+        def _rakna() -> tuple[list[dict], dict]:
+            matchade = matchning.matcha(lasta, aktuella)
+            jamforelse = sortiment.jamfor(
+                lasta, lambda g: matchning.aktuella(self.priser.poster(g), idag),
+                [r["traffar"] for r in matchade], [k.butik for k in self.priser.kallor])
+            return matchade, jamforelse
+
+        matchade, self._jamforelse = await self.hass.async_add_executor_job(_rakna)
+        self.priser.notera({g for r in self._jamforelse["rader"] for g in r["grupper"]})
         self._publicera(matchade, rader is not None)
 
     @callback
@@ -238,13 +258,21 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         lista = self.hass.states.get(self.lista)
         aktuella = self._aktuella()
         antal = Counter(p["erbjudande"]["butik"] for p in aktuella)
-        status = []
+        status, inaktuella = [], self._inaktuella()
         for namn, kedja, id_ in self._butiker:
             b = self._sparat.get(butiks_id(kedja, id_), {})
             status.append({"namn": namn, "hamtad": b.get("hamtad"), "fel": b.get("fel"),
-                           "antal": antal[namn]})
+                           "antal": antal[namn],
+                           "vantar": not butiker.far_hamtas(kedja, dt_util.utcnow())
+                           and butiks_id(kedja, id_) in inaktuella})
         self.async_set_updated_data({
             "rader": tidigare["rader"] if rader is None else rader,
+            "jamforelse": {
+                "rader": [r | {"hamtar": self.priser.vantar(r["grupper"])}
+                          for r in self._jamforelse["rader"]],
+                "lista": self._jamforelse["lista"],
+                "kallor": self.priser.status(),
+            },
             "lista": self.lista,
             "lista_namn": lista.name if lista else self.lista,
             "lista_ok": tidigare["lista_ok"] if lista_ok is None else lista_ok,

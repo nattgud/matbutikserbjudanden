@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Matbutikserbjudanden",
-        "description": "Erbjudandena hämtas varje dag kl. 06:00 och matchas mot raderna i din inköpslista.",
+        "description": "Erbjudandena hämtas varje dag kl. 06:00. Ordinarie priser hämtas när en ny sorts vara hamnar på inköpslistan, och sedan högst en gång i veckan.",
         "data": {
           "inkopslista": "Inköpslista",
           "butiker": "Butiker",
@@ -25,7 +25,7 @@
     "step": {
       "init": {
         "title": "Matbutikserbjudanden",
-        "description": "Erbjudandena hämtas varje dag kl. 06:00 och matchas mot raderna i din inköpslista.",
+        "description": "Erbjudandena hämtas varje dag kl. 06:00. Ordinarie priser hämtas när en ny sorts vara hamnar på inköpslistan, och sedan högst en gång i veckan.",
         "data": {
           "inkopslista": "Inköpslista",
           "butiker": "Butiker",
@@ -59,6 +59,9 @@
       },
       "senast_hamtad": {
         "name": "Senast hämtad"
+      },
+      "billigaste_butik": {
+        "name": "Billigaste butiken för listan"
       }
     }
   },

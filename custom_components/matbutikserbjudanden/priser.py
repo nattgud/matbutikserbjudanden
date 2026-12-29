@@ -1,0 +1,321 @@
+"""Sparar butikernas ordinarie priser och hämtar bara det som saknas."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+import logging
+from zlib import crc32
+
+import requests
+
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import butiker, coop, matchning, sortiment, vanor
+from .const import DOMAIN, HAMTA_TIMME
+
+_LOGGER = logging.getLogger(__name__)
+
+SAMLA = 4  # sekunder att vänta in fler nya rader innan hämtningen börjar
+MELLAN_KATEGORIER = 3  # sekunder
+# Högst så många anrop på så många sekunder. ICA säger ifrån efter ungefär sex på några minuter.
+TAKT = {"ica": (4, 600)}
+SPARA_EFTER = 30
+TRAD_LIVSLANGD = timedelta(days=30)
+GLOM_EFTER = timedelta(weeks=5)
+
+
+@dataclass(frozen=True)
+class Kalla:
+    """En plats att hämta ordinarie priser från."""
+
+    kedja: str
+    butik: str  # namnet som visas
+    id: str     # butikens nummer hos kedjan
+
+    @property
+    def nyckel(self) -> str:
+        return f"{self.kedja}:{self.id}"
+
+    def kategorier(self, grupp: str) -> tuple:
+        return getattr(sortiment.GRUPPER[grupp], self.kedja)
+
+
+def prislager(hass: HomeAssistant) -> Store:
+    return Store(hass, 1, f"{DOMAIN}_priser")
+
+
+def kallor(valda: list, webblasare: str) -> list[Kalla]:
+    """Willys, Lidl och ÖoB saknas: för dem finns bara erbjudandena."""
+    ut = []
+    for namn, kedja, id_ in valda:
+        if kedja == "ica":
+            ut.append(Kalla(kedja, namn, sortiment.ica_nummer(id_)))
+        elif kedja == "citygross":
+            ut.append(Kalla(kedja, namn, id_))
+    if webblasare and any(kedja == "coop" for _, kedja, _ in valda):
+        ut.append(Kalla("coop", sortiment.COOP_BUTIK, coop.E_BUTIK["productionUnitId"]))
+    return ut
+
+
+class Priser:
+    """Ordinarie priser per butik och kategori, hämtade högst en gång i veckan."""
+
+    def __init__(self, hass: HomeAssistant, entry, valda: list, webblasare: str,
+                 vid_nytt: Callable[[], None]) -> None:
+        self._hass = hass
+        self._entry = entry
+        self._webblasare = webblasare
+        self._vid_nytt = vid_nytt
+        self.kallor = kallor(valda, webblasare)
+        self._lager = prislager(hass)
+        # "källa|kategori" -> {"hamtad", "anvand", "varor"}
+        self._kategorier: dict[str, dict] = {}
+        self._trad: dict[str, dict] = {}   # källa -> {"hamtad", "id": {sökväg: id}}
+        self._fel: dict[str, dict] = {}    # källa -> {"text", "antal", "igen"}
+        self._vanor: dict[str, list[str]] = {}
+        self._index: dict[str, list[dict]] = {}
+        self._pa_listan: set[str] = set()
+        self._arbetar: set[str] = set()
+        # Butiker på samma webbplats hämtas en i taget.
+        self._las = {k.kedja: asyncio.Lock() for k in self.kallor}
+        self._anrop: dict[str, list[float]] = {}  # kedja -> tiderna för de senaste anropen
+        self._avbryt_start: CALLBACK_TYPE | None = None
+
+    async def async_starta(self) -> None:
+        sparat = await self._lager.async_load() or {}
+        self._trad = sparat.get("trad", {})
+        self._vanor = sparat.get("vanor", {})
+        self._fel = sparat.get("fel", {})
+        egna = {k.nyckel for k in self.kallor}
+        grans = dt_util.utcnow() - GLOM_EFTER
+        self._kategorier = {
+            n: k for n, k in sparat.get("kategorier", {}).items()
+            if n.split("|")[0] in egna and datetime.fromisoformat(k["anvand"]) > grans}
+        self._index = await self._hass.async_add_executor_job(
+            lambda: {n: _indexera(k["varor"]) for n, k in self._kategorier.items()})
+        # Tittar efter varje timme men hämtar bara det som är gammalt. Minuten skiljer sig
+        # mellan installationer, så att inte alla frågar butikerna samtidigt.
+        self._entry.async_on_unload(async_track_time_change(
+            self._hass, self._vid_timme, minute=5 + crc32(self._entry.entry_id.encode()) % 50, second=0))
+        self._entry.async_on_unload(self._stoppa_start)
+        # Fördröjd sparning går annars förlorad när integrationen laddas om.
+        self._entry.async_on_unload(self._spara_nu)
+
+    # ---------- Vad som behövs ----------
+
+    @callback
+    def notera(self, grupper: set[str]) -> None:
+        """Tar emot varugrupperna på listan och hämtar det som saknas."""
+        self._pa_listan = grupper
+        if vanor.notera(self._vanor, grupper, dt_util.now()):
+            self._spara_snart()
+        self.async_hamta_snart()
+
+    @callback
+    def _vid_timme(self, _nu: datetime) -> None:
+        self._borja()
+
+    @callback
+    def async_hamta_snart(self) -> None:
+        self._stoppa_start()
+        # En butik som redan hämtas tar själv med det som tillkommer.
+        if not self._hass.is_running or not any(
+                k.nyckel not in self._arbetar and self._saknas(k) for k in self.kallor):
+            return
+
+        @callback
+        def _nu(_tid: datetime) -> None:
+            self._avbryt_start = None
+            self._borja()
+
+        self._avbryt_start = async_call_later(self._hass, SAMLA, _nu)
+
+    @callback
+    def _stoppa_start(self) -> None:
+        if self._avbryt_start:
+            self._avbryt_start()
+            self._avbryt_start = None
+
+    def _saknas(self, kalla: Kalla) -> list:
+        """Kategorier att hämta nu: först de på listan, sedan de som brukar stå där."""
+        nu = dt_util.now()
+        if (fel := self._fel.get(kalla.nyckel)) and datetime.fromisoformat(fel["igen"]) > nu:
+            return []
+        grans = vanor.veckostart(nu, HAMTA_TIMME)
+        ut = []
+        for grupp in [*sorted(self._pa_listan), *sorted(vanor.vanliga(self._vanor) - self._pa_listan)]:
+            if grupp not in sortiment.GRUPPER:
+                continue
+            for kat in kalla.kategorier(grupp):
+                sparad = self._kategorier.get(f"{kalla.nyckel}|{kat}", {})
+                if kat not in ut and not vanor.ar_farsk(sparad.get("hamtad"), grans):
+                    ut.append(kat)
+        return ut
+
+    # ---------- Hämtning ----------
+
+    @callback
+    def _borja(self) -> None:
+        nya = [k for k in self.kallor if k.nyckel not in self._arbetar and self._saknas(k)]
+        for kalla in nya:
+            self._arbetar.add(kalla.nyckel)
+            self._entry.async_create_background_task(
+                self._hass, self._async_arbeta(kalla), f"{DOMAIN} priser {kalla.butik}")
+        if nya:
+            self._vid_nytt()
+
+    async def _async_arbeta(self, kalla: Kalla) -> None:
+        """Hämtar en kategori i taget tills inget saknas. Avbryter hela butiken vid fel."""
+        try:
+            while self._saknas(kalla):
+                try:
+                    async with self._las[kalla.kedja]:
+                        await self._async_vanta_pa_tur(kalla.kedja)
+                        # Listan eller butikens svar kan ha ändrats medan vi väntade på tur.
+                        if not (saknas := self._saknas(kalla)):
+                            break
+                        kat = saknas[0]
+                        varor = await self._async_hamta(kalla, kat)
+                        await asyncio.sleep(MELLAN_KATEGORIER)
+                except Exception as fel:  # noqa: BLE001 - en trasig butik ska inte stoppa resten
+                    self._notera_fel(kalla, fel)
+                    break
+                self._fel.pop(kalla.nyckel, None)
+                for v in varor:
+                    v["butik"] = kalla.butik
+                nyckel = f"{kalla.nyckel}|{kat}"
+                nu = dt_util.utcnow().isoformat()
+                # Tomma fält sparas inte, det halverar filen.
+                self._kategorier[nyckel] = {"hamtad": nu, "anvand": nu, "varor": [
+                    {f: x for f, x in v.items() if x not in (None, "", False)} for v in varor]}
+                self._index[nyckel] = await self._hass.async_add_executor_job(_indexera, varor)
+                self._spara_snart()
+                self._vid_nytt()
+        finally:
+            self._arbetar.discard(kalla.nyckel)
+            self._vid_nytt()
+
+    async def _async_vanta_pa_tur(self, kedja: str) -> None:
+        """Håller antalet anrop under kedjans gräns."""
+        if kedja not in TAKT:
+            return
+        antal, period = TAKT[kedja]
+        klocka = self._hass.loop.time
+        tider = self._anrop.setdefault(kedja, [])
+        if len(tider) >= antal:
+            await asyncio.sleep(max(0, tider[-antal] + period - klocka()))
+        tider.append(klocka())
+        del tider[:-antal]
+
+    @callback
+    def _notera_fel(self, kalla: Kalla, fel: Exception) -> None:
+        text = (str(fel).splitlines() or [""])[0] or type(fel).__name__
+        antal = self._fel.get(kalla.nyckel, {}).get("antal", 0) + 1
+        _LOGGER.warning("Kunde inte hämta priser från %s: %s", kalla.butik, text)
+        nu = dt_util.utcnow()
+        avvisad = isinstance(fel, butiker.Avvisad)
+        # Säger webbplatsen ifrån gäller det alla kedjans butiker.
+        for k in self.kallor:
+            if k is kalla or (avvisad and k.kedja == kalla.kedja):
+                self._fel[k.nyckel] = {
+                    "text": text, "antal": antal, "igen": vanor.nasta_forsok(antal, nu)}
+        self._spara_snart()
+
+    async def _async_hamta(self, kalla: Kalla, kat) -> list[dict]:
+        idag = dt_util.now().date()
+        if kalla.kedja == "coop":
+            kort = await coop.hamta_kategori(
+                async_get_clientsession(self._hass), self._webblasare, kat)
+            return sortiment.tolka_coop(kort, idag)
+        if kalla.kedja == "ica":
+            await self._async_las_trad(kalla)
+            if (id_ := self._trad[kalla.nyckel]["id"].get(kat)) is None:
+                return []  # butiken har inte kategorin
+        else:
+            id_ = kat
+
+        def _hamta() -> list[dict]:
+            with sortiment.ny_session() as s:
+                try:
+                    if kalla.kedja == "ica":
+                        return sortiment.hamta_ica(s, kalla.id, id_, idag)
+                    return sortiment.hamta_citygross(s, kalla.id, id_, idag)
+                except requests.HTTPError as fel:
+                    if fel.response is not None and fel.response.status_code == 404:
+                        # Kategorin är borttagen. Läs om trädet nästa gång, men försök inte om nu.
+                        _LOGGER.warning("%s har inte längre kategorin %s", kalla.butik, kat)
+                        return []
+                    raise
+
+        varor = await self._hass.async_add_executor_job(_hamta)
+        if not varor and kalla.kedja == "ica":
+            self._trad.pop(kalla.nyckel, None)
+        return varor
+
+    async def _async_las_trad(self, kalla: Kalla) -> None:
+        trad = self._trad.get(kalla.nyckel)
+        if trad and vanor.ar_farsk(trad["hamtad"], dt_util.utcnow() - TRAD_LIVSLANGD):
+            return
+
+        await self._async_vanta_pa_tur(kalla.kedja)
+
+        def _hamta() -> dict[str, str]:
+            with sortiment.ny_session() as s:
+                return sortiment.hamta_ica_trad(s, kalla.id)
+
+        self._trad[kalla.nyckel] = {
+            "id": await self._hass.async_add_executor_job(_hamta), "hamtad": dt_util.utcnow().isoformat()}
+
+    # ---------- Sparning ----------
+
+    def _data(self) -> dict:
+        return {"trad": self._trad, "vanor": self._vanor, "fel": self._fel,
+                "kategorier": dict(self._kategorier)}
+
+    @callback
+    def _spara_snart(self) -> None:
+        self._lager.async_delay_save(self._data, SPARA_EFTER)
+
+    @callback
+    def _spara_nu(self) -> None:
+        self._hass.async_create_task(self._lager.async_save(self._data()))
+
+    # ---------- Läsning ----------
+
+    def poster(self, grupper: list[str]) -> list[dict]:
+        """Alla hämtade varor i grupperna, från samtliga butiker."""
+        nu = dt_util.utcnow().isoformat()
+        nycklar = dict.fromkeys(f"{k.nyckel}|{kat}" for k in self.kallor for g in grupper
+                                for kat in k.kategorier(g))
+        ut = []
+        for n in nycklar:
+            if n in self._index:
+                self._kategorier[n]["anvand"] = nu
+                ut += self._index[n]
+        return ut
+
+    def vantar(self, grupper: list[str]) -> bool:
+        """Om priser för grupperna är på väg just nu."""
+        return any(
+            f"{k.nyckel}|{kat}" not in self._kategorier
+            for k in self.kallor if k.nyckel in self._arbetar for g in grupper for kat in k.kategorier(g))
+
+    def status(self) -> list[dict]:
+        ut = []
+        for k in self.kallor:
+            tider = [v["hamtad"] for n, v in self._kategorier.items() if n.startswith(f"{k.nyckel}|")]
+            ut.append({"namn": k.butik, "kategorier": len(tider), "hamtad": max(tider, default=None),
+                       "hamtar": k.nyckel in self._arbetar,
+                       "fel": self._fel.get(k.nyckel, {}).get("text")})
+        return ut
+
+
+def _indexera(varor: list[dict]) -> list[dict]:
+    return [matchning.indexera(sortiment.utan_luckor(v)) for v in varor]

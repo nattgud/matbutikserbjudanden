@@ -19,7 +19,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ErbjudandenEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     k = entry.runtime_data
     async_add_entities([
-        PaListan(k, "pa_listan"), AntalErbjudanden(k, "antal"), SenastHamtad(k, "senast_hamtad")])
+        PaListan(k, "pa_listan"), AntalErbjudanden(k, "antal"), SenastHamtad(k, "senast_hamtad"),
+        BilligasteButik(k, "billigaste_butik")])
 
 
 class PaListan(ErbjudandenEntitet, SensorEntity):
@@ -40,6 +41,26 @@ class PaListan(ErbjudandenEntitet, SensorEntity):
                 {"rad": r["rad"], "antal": len(r["traffar"]),
                  "basta": {f: r["traffar"][0][f] for f in _VISA}}
                 for r in self.coordinator.data["rader"] if r["traffar"]],
+        }
+
+
+class BilligasteButik(ErbjudandenEntitet, SensorEntity):
+    """Butiken där hela listan kostar minst, med billigaste vara per rad."""
+
+    _unrecorded_attributes = frozenset({"rader", "butiker"})
+
+    @property
+    def native_value(self) -> str | None:
+        butiker = self.coordinator.data["jamforelse"]["lista"]["butiker"]
+        return butiker[0]["butik"] if len(butiker) > 1 else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        jamforelse = self.coordinator.data["jamforelse"]
+        return {
+            "butiker": jamforelse["lista"]["butiker"],
+            "rader": [{"rad": r["rad"], "billigast": {f: r["butiker"][0][f] for f in _VISA}}
+                      for r in jamforelse["rader"] if r["butiker"]],
         }
 
 

@@ -1,7 +1,7 @@
 # Matbutikserbjudanden för Home Assistant
 
-Hämtar matbutikernas erbjudanden varje dag kl. 06:00, gör dem sökbara och matchar dem mot
-raderna i den att-göra-lista du väljer som inköpslista. Kräver Home Assistant 2025.8 eller senare.
+Visar var varorna på din inköpslista är billigast. Hämtar matbutikernas erbjudanden varje dag
+kl. 06:00 och jämför dem med ordinarie priser. Inköpslistan är en att-göra-lista som du väljer. Kräver Home Assistant 2025.8 eller senare.
 
 ## Installera
 
@@ -44,10 +44,11 @@ kan styra webbläsaren.
 
 ## Använda
 
-- **Erbjudanden** i sidomenyn: fliken *Inköpslistan* visar erbjudanden per rad, fliken *Sök* söker
-  bland alla. Listan uppdateras när du ändrar i inköpslistan. Avbockade rader räknas inte.
+- **Erbjudanden** i sidomenyn: fliken *Inköpslistan* visar billigaste butiken per rad och ungefär
+  vad hela listan kostar i varje butik, fliken *Sök* söker bland alla erbjudanden. Listan uppdateras när du ändrar i inköpslistan. Avbockade rader räknas inte.
 - **Sensorer:** antal rader med erbjudande (attributet `rader` innehåller bästa träffen per rad),
-  antal aktuella erbjudanden (attributet `butiker` visar status per butik) och senaste hämtning.
+  antal aktuella erbjudanden (attributet `butiker` visar status per butik), senaste hämtning och
+  billigaste butiken för listan (attributet `rader` innehåller billigaste varan per rad).
 - **Knapp:** hämtar direkt.
 - **Åtgärd** `matbutikserbjudanden.sok`: söker från skript och automationer.
 
@@ -59,6 +60,33 @@ data:
 response_variable: svar
 ```
 
+## Prisjämförelsen
+
+| Butik | Erbjudanden | Ordinarie priser |
+| --- | --- | --- |
+| ICA Maxi, ICA Kvantum, City Gross | ja | ja, från butikens e-handel |
+| Coop | ja, per butik | ja, för hemleverans i Kristianstad (gemensamt för alla Coop-butiker) |
+| Willys, Lidl, ÖoB | ja | nej |
+
+- Butikerna jämförs på jämförpris. Skriver du "mjölk" jämförs varje butiks billigaste mjölk. Vill du
+  jämföra samma vara, skriv till exempel "Arla mellanmjölk".
+- E-handelns priser kan skilja sig från hyllans.
+- *Hela listan* räknar bara varor som finns i alla butikerna i jämförelsen, omräknat till samma
+  mängd. Mängder du skriver på raden räknas inte.
+- Vilka ord som hör till vilken butikskategori står i `sortiment.py`.
+
+Så hålls antalet anrop nere:
+
+- En ny sorts vara hämtas några sekunder efter att den hamnat på listan. Hela kategorin hämtas på en
+  gång, så nästa vara i samma kategori ger inget nytt anrop.
+- Varje kategori hämtas högst en gång per butik och vecka. Butikernas sökfunktioner används aldrig.
+- Varugrupper som har stått på listan minst två av de senaste åtta veckorna hämtas i förväg på
+  måndagsmorgonen.
+- Butiker på samma webbplats hämtas en i taget. ICA säger ifrån vid täta besök, så dit går högst fyra
+  anrop per tio minuter. En ny vara hinner med direkt, men en ny lista med många sorters varor kan ta
+  någon timme innan alla ICA-priser är på plats.
+- Säger en butik ifrån väntar integrationen 1 timme, sedan 6 och sedan 24.
+
 ## Bra att veta
 
 - Kl. 06:00 gäller Home Assistants tidszon. Var servern avstängd då hämtas erbjudandena vid nästa start.
@@ -66,6 +94,8 @@ response_variable: svar
   startdatum, så där visas allt som ligger på butikens erbjudandesida.
 - ÖoB läses ur annonsbladet, som är samma i hela landet. Bladets text är ostrukturerad, så bara
   erbjudanden som går att tolka entydigt tas med. Procentrabatter på hela varugrupper saknas.
+- Willys tar bara emot automatiska besök 04:00–08:45 UTC (05:00–09:45 vintertid). Andra tider hoppas
+  Willys över, även när du trycker på *Hämta nu*, och hämtas nästa morgon.
 - Misslyckas en butik görs två nya försök med en timmes mellanrum. De gamla erbjudandena ligger
   kvar tills de går ut.
 - Mängder i raden ("2 l mjölk") ignoreras. Osäkra träffar, som *Kaffefilter* för "kaffe", hamnar

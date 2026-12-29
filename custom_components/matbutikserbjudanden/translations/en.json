@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Grocery store offers",
-        "description": "Offers are fetched every day at 06:00 and matched against the items on your shopping list.",
+        "description": "Offers are fetched every day at 06:00. Regular prices are fetched when a new kind of item is added to the shopping list, and then at most once a week.",
         "data": {
           "inkopslista": "Shopping list",
           "butiker": "Stores",
@@ -25,7 +25,7 @@
     "step": {
       "init": {
         "title": "Grocery store offers",
-        "description": "Offers are fetched every day at 06:00 and matched against the items on your shopping list.",
+        "description": "Offers are fetched every day at 06:00. Regular prices are fetched when a new kind of item is added to the shopping list, and then at most once a week.",
         "data": {
           "inkopslista": "Shopping list",
           "butiker": "Stores",
@@ -59,6 +59,9 @@
       },
       "senast_hamtad": {
         "name": "Last fetched"
+      },
+      "billigaste_butik": {
+        "name": "Cheapest store for the list"
       }
     }
   },

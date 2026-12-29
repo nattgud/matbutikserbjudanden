@@ -19,6 +19,7 @@ from . import websocket
 from .const import DOMAIN
 from .coordinator import Erbjudanden, ErbjudandenEntry, lager
 from .matchning import SORTERING
+from .priser import prislager
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATTFORMAR = [Platform.BUTTON, Platform.SENSOR]
@@ -79,3 +80,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: ErbjudandenEntry) -> bo
 
 async def async_remove_entry(hass: HomeAssistant, entry: ErbjudandenEntry) -> None:
     await lager(hass).async_remove()
+    await prislager(hass).async_remove()

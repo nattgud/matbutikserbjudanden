@@ -1,5 +1,5 @@
 """Kör: python -m unittest discover tests   (kräver requests och beautifulsoup4)"""
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 import json
 from pathlib import Path
 import sys
@@ -10,7 +10,7 @@ import unittest
 paket = types.ModuleType("mbe")
 paket.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "matbutikserbjudanden")]
 sys.modules["mbe"] = paket
-from mbe import butiker, matchning  # noqa: E402
+from mbe import butiker, matchning, sortiment, vanor  # noqa: E402
 
 
 def index(*namn, **k):
@@ -162,6 +162,94 @@ class Coop(unittest.TestCase):
         r = butiker.tolka_coop([{**kort, "pris": "Medlemspris 2 för 100 kronor, Max 1 köp"}], date(2026, 12, 29))[0]
         self.assertEqual((r["erbjudande"], r["styckpris"], r["jfr"], r["medlem"], r["fran"], r["till"]),
                          ("2 för 100 kr", 50, 111.11, True, "2026-12-28", "2027-01-03"))
+
+
+
+IDAG = date(2026, 12, 29)  # en tisdag
+
+
+class Sortiment(unittest.TestCase):
+    def test_grupper(self):
+        for rad, grupp in (
+                ("2 l mellanmjölk", "mjölk"), ("Kvarg hallon", "kvarg"), ("hamburgerbröd", "korvbröd"),
+                ("krossade tomater", "tomatkonserv"), ("tomater", "grönsaker"), ("frysta hallon", "frysta bär"),
+                ("mjölkchoklad", "choklad"), ("kokosmjölk", "världens mat"), ("Pepsi Max", "läsk"),
+                ("purjolök", "lök"), ("margarin", "smör"), ("toalettpapper", "papper")):
+            self.assertEqual(sortiment.grupper_for(rad), [grupp], rad)
+        self.assertEqual(sortiment.grupper_for("batterier"), [])
+
+    def test_ica(self):
+        def vara(id_, **k):
+            return {"productId": id_, "name": id_, "price": {"amount": "20.00"},
+                    "unitPrice": {"price": {"amount": "20.00"}, "unitName": "PER_LITRE"}} | k
+        r = sortiment.tolka_ica({"productGroups": [{"decoratedProducts": [
+            vara("a"), vara("a"), vara("b", promotions=[{"description": "2 för 30 kr"}]),
+            vara("c", promotions=[{"description": "15 kr/st -- Max 2 erbj/hushåll"}],
+                 promoUnitPrice={"price": {"amount": "15.00"}, "unitName": "PER_LITRE"}),
+            vara("d", promotions=[{"description": "20 % rabatt"}]), vara("e", available=False)]}]}, IDAG)
+        self.assertEqual([(v["namn"], v["styckpris"], v["jfr"], v["till"]) for v in r], [
+            ("a", 20, 20, None), ("b", 20, 20, None), ("b", 15, 15, "2027-01-03"),
+            ("c", 20, 20, None), ("c", 15, 15, "2027-01-03"), ("d", 20, 20, None)])
+
+    def test_coop(self):
+        def tolka(text):
+            kort = {"namn": "Vara", "marke": "Coop.", "storlek": "1 l.", "etikett": f"Vara, Coop, 1 l, {text}"}
+            return [(v["erbjudande"], v["jfr"], v["jfr_enhet"], v["medlem"]) for v in sortiment.tolka_coop([kort], IDAG)]
+        self.assertEqual(tolka("Pris 11 kronor och 95 öre styck, Jämförpris 11 kronor och 95 öre per liter"),
+                         [("11,95 kr", 11.95, "l", False)])
+        self.assertEqual(tolka("Pris 95 kronor per kilo, Pris 19 kronor styck"), [("19 kr", 95, "kg", False)])
+        for text in ("Erbjudande 2 för 20 kronor, Jämförpris 40 kronor per kilo, Ordinarie pris 15 kronor styck",
+                     "Pris 40 kronor per kilo, Erbjudande 2 för 20 kronor, Ordinarie pris 15 kronor styck"):
+            self.assertEqual(tolka(text), [("2 för 20 kr", 40, "kg", False), ("15 kr", 60, "kg", False)])
+        self.assertTrue(tolka("Medlemspris 25 kronor styck, Jämförpris 50 kronor per kilo")[0][3])
+
+    def test_citygross(self):
+        r = sortiment.tolka_citygross([{"name": "Mjölk", "productStoreDetails": {"prices": {"ordinaryPrice": {
+            "price": 16.25, "unit": "PCE", "comparativePrice": 10.83, "comparativePriceUnit": "LTR"}}}}], IDAG)
+        self.assertEqual([(v["pris"], v["jfr"], v["jfr_enhet"]) for v in r], [(16.25, 10.83, "l")])
+
+    def test_jamforelse(self):
+        def post(namn, butik, pris, jfr, enhet="kg"):
+            return matchning.indexera(butiker.rad(namn=namn, butik=butik, pris=pris, jfr=jfr, jfr_enhet=enhet))
+        varor = [post("Blandfärs", "A", 80, 80), post("Nötfärs", "A", 60, 120), post("Nötfärs", "B", 100, 100),
+                 post("Nötfärs", "B", 9, 9, "st"), post("Mjölk", "A", 15, 10, "l"), post("Mjölk", "B", 12, 12, "l"),
+                 post("Kokosmjölk", "B", 5, 5, "l")]
+        r = sortiment.jamfor(["nötfärs", "mjölk", "plåster"], lambda g: varor if g else [], [[], [], []], ["A", "B", "C"])
+        self.assertEqual([[(e["butik"], e["jfr"]) for e in x["butiker"]] for x in r["rader"]],
+                         [[("B", 100), ("A", 120)], [("A", 10), ("B", 12)], []])
+        lista = r["lista"]
+        self.assertEqual((lista["rader"], lista["av"]), (2, 3))
+        # Samma mängd i båda butikerna: 0,75 kg färs och 1,25 l mjölk.
+        self.assertEqual([(b["butik"], b["summa"]) for b in lista["butiker"]], [("B", 90), ("A", 102.5)])
+        self.assertEqual(lista["delat"], 87.5)
+
+
+class Hamtning(unittest.TestCase):
+    def test_en_gang_i_veckan(self):
+        tisdag = datetime(2026, 12, 29, 12, tzinfo=UTC)
+        self.assertEqual(vanor.veckostart(tisdag, 6), datetime(2026, 12, 28, 6, tzinfo=UTC))
+        tidig_mandag = datetime(2026, 12, 28, 5, tzinfo=UTC)
+        self.assertEqual(vanor.veckostart(tidig_mandag, 6), datetime(2026, 12, 21, 6, tzinfo=UTC))
+        self.assertFalse(vanor.ar_farsk(None, tisdag))
+
+    def test_vanliga_varor(self):
+        minne, nu = {}, datetime(2026, 11, 2, 12, tzinfo=UTC)
+        self.assertTrue(vanor.notera(minne, {"mjölk", "sill"}, nu))
+        self.assertFalse(vanor.notera(minne, {"mjölk"}, nu + timedelta(days=1)))  # samma vecka
+        vanor.notera(minne, {"mjölk"}, nu + timedelta(weeks=2))
+        self.assertEqual(vanor.vanliga(minne), {"mjölk"})
+        vanor.notera(minne, set(), nu + timedelta(weeks=9))
+        self.assertEqual((vanor.vanliga(minne), set(minne)), (set(), {"mjölk"}))
+
+    def test_backar_vid_fel(self):
+        nu = datetime(2026, 12, 29, 12, tzinfo=UTC)
+        timmar = lambda n: (datetime.fromisoformat(vanor.nasta_forsok(n, nu)) - nu) / timedelta(hours=1)
+        self.assertEqual([timmar(1), timmar(2), timmar(9)], [1, 6, 24])
+
+    def test_willys_tider(self):
+        for timme, svar in ((3, False), (4, True), (8, True), (9, False)):
+            self.assertEqual(butiker.far_hamtas("willys", datetime(2026, 12, 29, timme, tzinfo=UTC)), svar)
+        self.assertTrue(butiker.far_hamtas("ica", datetime(2026, 12, 29, 15, tzinfo=UTC)))
 
 
 if __name__ == "__main__":

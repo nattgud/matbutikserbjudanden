@@ -46,7 +46,8 @@ VARUTYPER: dict[str, Typ] = {
     "kvarg": Typ("kvarg"),
     "grädde": Typ("=grädde vispgrädde matlagningsgrädde"),
     "crème fraiche": Typ("fraiche fraice", alias="fraiche"),
-    "smör": Typ("=smör bregott margarin", marken="svenskt smör"),
+    "smör": Typ("=smör bregott", marken="svenskt smör"),
+    "margarin": Typ("margarin", 3),
     "ägg": Typ("ägg", marken="lantägg"),
     "ost": Typ("ost brie gouda mozzarella burrata gorgonzola cheddar feta fetaost halloumi grilloumi parmesan "
                "=präst =herrgård =greve gårdsgoda västerbotten ricotta mascarpone edamer camembert norvegia "
@@ -172,6 +173,7 @@ ALIAS: tuple[tuple[str, ...], ...] = (
     ("mellanmjölk", "mellan mjölk"),
     ("sötpotatis", "batat"),
     ("squash", "zucchini"),
+    ("körsbärstomater", "cocktailtomater"),
     ("salladslök", "vårlök"),
     ("schalottenlök", "scharlottenlök"),
     ("ruccola", "rucola"),

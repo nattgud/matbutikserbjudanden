@@ -6,7 +6,7 @@ men tolkas här.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time as dtid, timedelta
 import html
 import json
 import re
@@ -16,6 +16,9 @@ from zoneinfo import ZoneInfo
 import requests
 
 PAUS = 1.0  # sekunder mellan anrop, för att inte belasta sajterna
+# Willys robots.txt ber om 10 sekunder mellan anrop och besök bara 04:00-08:45 UTC.
+PAUSER = {"willys": 10.0}
+BESOKSTIDER = {"willys": (dtid(4, 0), dtid(8, 45))}
 UA = "Mozilla/5.0 (compatible; MatErbjudanden/1.0; privat bruk)"
 
 FALT = ["butik", "namn", "marke", "storlek", "kategori", "erbjudande", "pris", "antal",
@@ -63,9 +66,32 @@ def rad(**k):
     return r
 
 
+class Avvisad(Exception):
+    """Butiken vill inte ha fler automatiska anrop just nu."""
+
+
+def far_hamtas(kedja, nu):
+    """Om kedjan tar emot automatiska besök just nu."""
+    tider = BESOKSTIDER.get(kedja)
+    return tider is None or tider[0] <= nu.astimezone(UTC).time() < tider[1]
+
+
+def las_js(sida, start):
+    """Läser datat som börjar efter texten start. Det är JavaScript, inte ren JSON."""
+    i = sida.find(start)
+    if i < 0:
+        raise ValueError("hittar inte datat i sidan (ändrad struktur?)")
+    # Byt undefined m.m. mot null utanför strängar.
+    js = re.sub(r'("(?:\\.|[^"\\])*")|\bundefined\b|new (?:Map|Set|Date)\([^)]*\)',
+                lambda m: m[1] or "null", sida[i + len(start):])
+    return json.JSONDecoder().raw_decode(js)[0]
+
+
 def hamta(s, url, **params):
-    time.sleep(PAUS)
+    time.sleep(getattr(s, "paus", PAUS))
     r = s.get(url, params=params or None, timeout=30)
+    if r.status_code in (202, 403, 429):  # 202 är ICA:s robotkontroll, med tom sida
+        raise Avvisad(f"butiken tar inte emot fler anrop just nu ({r.status_code})")
     r.raise_for_status()
     return r
 
@@ -73,14 +99,8 @@ def hamta(s, url, **params):
 # ---------- ICA ----------
 
 def tolka_ica(sida):
-    start = sida.find('"weeklyOffers":[')
-    if start < 0:
-        raise ValueError("hittar inte erbjudandedata i sidan (ändrad struktur?)")
-    # Datat är JavaScript, inte ren JSON: byt undefined m.m. mot null utanför strängar.
-    js = re.sub(r'("(?:\\.|[^"\\])*")|\bundefined\b|new (?:Map|Set|Date)\([^)]*\)',
-                lambda m: m[1] or "null", sida[start + len('"weeklyOffers":'):])
     ut = []
-    for o in json.JSONDecoder().raw_decode(js)[0]:
+    for o in las_js(sida, '"weeklyOffers":'):
         d, p = o["details"], o.get("parsedMechanics") or {}
         text = d.get("mechanicInfo") or ""
         pris = None
@@ -172,14 +192,10 @@ def tolka_citygross(varor):
 
 
 def citygross(s, id_):
-    varor = []
-    while True:
-        data = hamta(s, "https://www.citygross.se/api/v1/Loop54/category/2930/products",
-                     currentWeekDiscountOnly="true", discountonly="true",
-                     skip=len(varor), store=id_, take=100).json()
-        varor += data["items"]
-        if not data["items"] or len(varor) >= data["totalCount"]:
-            return tolka_citygross(varor)
+    return tolka_citygross(hamta(
+        s, "https://www.citygross.se/api/v1/Loop54/category/2930/products",
+        currentWeekDiscountOnly="true", discountonly="true", skip=0, store=id_,
+        take=1000).json()["items"])
 
 
 # ---------- Lidl (samma erbjudanden i hela landet) ----------
@@ -360,4 +376,5 @@ def hamta_butik(kedja, id_):
     """Hämtar en butik. Blockerar, kör i en tråd."""
     with requests.Session() as s:
         s.headers.update({"User-Agent": UA, "Accept-Language": "sv-SE,sv;q=0.9"})
+        s.paus = PAUSER.get(kedja, PAUS)
         return KEDJOR[kedja](s, id_)

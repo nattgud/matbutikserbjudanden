@@ -3,7 +3,8 @@
     "button": {"hamta_nu": {"default": "mdi:cart-arrow-down"}},
     "sensor": {
       "pa_listan": {"default": "mdi:cart-percent"},
-      "antal": {"default": "mdi:tag-multiple"}
+      "antal": {"default": "mdi:tag-multiple"},
+      "billigaste_butik": {"default": "mdi:store-check"}
     }
   },
   "services": {"sok": {"service": "mdi:tag-search"}}

@@ -244,6 +244,8 @@ def _passar(sokt: list[str], typer: frozenset[str], hela_typer: dict[str, str], 
         if hela_typer.get(o) in post["typer"]:
             # Alla varor av typen är lika bra träffar, så att priset avgör ordningen.
             betyg, i_namnet = SAMMANSATT, True
+        elif betyg == SAMMANSATT and hela_typer.get(o) and post["typer"]:
+            betyg = MOJLIG  # en annan sorts vara: "äpple" -> "Granatäpple"
         elif betyg is None:
             betyg = _betyg(o, post["ovrigt"])
             if betyg is None or betyg == MOJLIG:
@@ -302,11 +304,11 @@ def sla_ihop(gamla: list[dict], nya: list[dict], idag: date) -> list[dict]:
     return [e for e in gamla if (e["fran"] or dag) <= dag <= (e["till"] or "")] + nya
 
 
-def matcha(rader: list[str], index: list[dict]) -> list[dict]:
+def matcha(rader: list[str], index: list[dict], alias: bool = True) -> list[dict]:
     """Matchar inköpslistans rader. Bäst träff först, sedan lägst jämförpris."""
     ut = []
     for rad in rader:
-        varianter = [v for v in map(_tolka_rad, _varianter(rad)) if v[0]]
+        varianter = [v for v in map(_tolka_rad, _varianter(rad) if alias else [rad]) if v[0]]
         traffar = []
         for post in index:
             betyg = [b for v in varianter if (b := _passar(*v, post)) is not None]
