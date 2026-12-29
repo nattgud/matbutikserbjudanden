@@ -29,8 +29,11 @@ def _kampanj(e: dict) -> list[str]:
             "medlemspris" if e.get("medlem") else ""]
 
 
-def text(butiker: list[dict], kr, valt: dict | None = None) -> str | None:
-    """Beskrivningen för en rad: varan man har valt, annars den billigaste, som står först."""
+def text(butiker: list[dict], kr, valt: dict | None = None, med_namn: bool = False) -> str | None:
+    """Beskrivningen för en rad: varan man har valt, annars den billigaste, som står först.
+
+    Varans namn tas med när den inte passar hela raden, så att det syns vad priset gäller.
+    """
     if valt:
         pris = f"{kr(valt['jfr'])} kr/{valt['jfr_enhet']}" if valt["jfr"] and valt["jfr_enhet"] else ""
         delar = [_ren(valt["namn"]), *_kampanj(valt)]
@@ -43,7 +46,7 @@ def text(butiker: list[dict], kr, valt: dict | None = None) -> str | None:
     e = butiker[0]
     ut = (f"{MARKE} {'Billigast' if len(butiker) > 1 else 'Hittad hos'}: "
           f"{e['butik'].replace(',', '')}, {kr(e['jfr'])} kr/{e['jfr_enhet']}")
-    kampanj = ", ".join(filter(None, _kampanj(e)))
+    kampanj = ", ".join(filter(None, [_ren(e["namn"]) if med_namn else "", *_kampanj(e)]))
     return f"{ut} ({kampanj})" if kampanj else ut
 
 

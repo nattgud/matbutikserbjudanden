@@ -186,13 +186,17 @@ class Priser:
         return [g for g in ut if g in sortiment.GRUPPER]
 
     def _saknas(self, kalla: Kalla) -> list:
-        """Kategorier att hämta nu: först de på listan, sedan de som brukar stå där."""
+        """Kategorier att hämta nu. Inga om butiken inte tar emot besök just nu."""
         nu = dt_util.now()
         if not butiker.far_hamtas(kalla.kedja, nu):
             return []  # timkontrollen hämtar när butiken tar emot besök igen
         if (fel := self._fel.get(kalla.nyckel)) and datetime.fromisoformat(fel["igen"]) > nu:
             return []
-        grans = vanor.veckostart(nu, HAMTA_TIMME)
+        return self._fattas(kalla)
+
+    def _fattas(self, kalla: Kalla) -> list:
+        """Kategorier utan färska priser: först de på listan, sedan de som brukar stå där."""
+        grans = vanor.veckostart(dt_util.now(), HAMTA_TIMME)
         ut = []
         for grupp in self._grupper():
             for kat in kalla.kategorier(grupp):
@@ -353,7 +357,14 @@ class Priser:
 
     def vantar(self, grupper: list[str]) -> list[str]:
         """Butikerna som priser för grupperna är på väg från."""
-        return [k.butik for k in self.kallor if k.nyckel in self._arbetar and any(
+        return [b for b, arbetar in self._utan_priser(grupper) if arbetar]
+
+    def drojer(self, grupper: list[str]) -> list[str]:
+        """Butikerna som inte tar emot fler besök just nu, så att priserna kommer senare."""
+        return [b for b, arbetar in self._utan_priser(grupper) if not arbetar]
+
+    def _utan_priser(self, grupper: list[str]) -> list[tuple[str, bool]]:
+        return [(k.butik, k.nyckel in self._arbetar) for k in self.kallor if any(
             f"{k.nyckel}|{kat}" not in self._kategorier for g in grupper for kat in k.kategorier(g))]
 
     def _klart(self, kedja: str) -> str | None:
@@ -387,7 +398,7 @@ class Priser:
             tider = [v["hamtad"] for n, v in self._kategorier.items() if n.startswith(f"{k.nyckel}|")]
             ut.append({"namn": k.butik, "kategorier": len(tider), "hamtad": max(tider, default=None),
                        "hamtar": k.nyckel in self._arbetar,
-                       "kvar": len(self._saknas(k)),
+                       "kvar": len(self._fattas(k)),
                        "av": len({kat for g in self._grupper() for kat in k.kategorier(g)}),
                        "klart": self._klart(k.kedja) if k.nyckel in self._arbetar else None,
                        "takt": round(takt.period(self._takter, k.kedja) / 60) or None,

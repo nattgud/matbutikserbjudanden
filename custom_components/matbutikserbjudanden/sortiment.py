@@ -81,7 +81,7 @@ GRUPPER: dict[str, Grupp] = {
     "lammkött": Grupp("", ("Kött-Chark-Fågel/Kött",), (6009,), ("kott-fagel-chark/lamm",)),
     "kyckling": Grupp("kyckling kycklingfilé kycklinglår", ("Kött-Chark-Fågel/Kyckling-Fågel", "Fryst/Fryst-fågel"),
                       (1495, 1840), ("kott-fagel-chark/kyckling-fagel", "frys/fagel")),
-    "korv": Grupp("korv falukorv", ("Kött-Chark-Fågel/Korv",), (1635,), ("kott-fagel-chark/korv",)),
+    "korv": Grupp("korv falukorv ölkorv", ("Kött-Chark-Fågel/Korv",), (1635,), ("kott-fagel-chark/korv",)),
     "bacon": Grupp("bacon", ("Kött-Chark-Fågel/Matchark",), (7436,), ("kott-fagel-chark/chark",)),
     "köttbullar": Grupp("köttbulle", ("Kött-Chark-Fågel/Matchark", "Fryst/Fryst-kött-burgare"), (3926, 1840),
                         ("kott-fagel-chark/chark", "frys/kott-vilt")),
@@ -92,7 +92,7 @@ GRUPPER: dict[str, Grupp] = {
     "fisk": Grupp("fisk fiskpinnar", ("Fisk-Skaldjur/Fisk", "Fryst/Fryst-fisk-Skaldjur"), (1658, 1841),
                   ("fisk-skaldjur/fisk", "frys/fisk-skaldjur")),
     "sill": Grupp("sill ansjovis", ("Fisk-Skaldjur/Sill-Ansjovis",), (1660,), ("fisk-skaldjur/fisk",)),
-    "kaviar": Grupp("kaviar löjrom", ("Fisk-Skaldjur/Kaviar-Rom",), (1659,), ("fisk-skaldjur/kaviar-rom",)),
+    "kaviar": Grupp("kaviar löjrom rom stenbitsrom", ("Fisk-Skaldjur/Kaviar-Rom",), (1659,), ("fisk-skaldjur/kaviar-rom",)),
     "skaldjur": Grupp("räka", ("Fisk-Skaldjur/Skaldjur", "Fryst/Fryst-fisk-Skaldjur"), (1661, 1665, 1666),
                       ("fisk-skaldjur/skaldjur", "frys/fisk-skaldjur")),
     "vegetariskt": Grupp("tofu quorn vegofärs falafel", ("Vegetariskt/Färsk-vegetarisk-färdigmat",
@@ -406,17 +406,32 @@ def hamta_citygross(s, butik: str, kategori: int, idag: date) -> list[dict]:
 
 def utan_luckor(vara: dict) -> dict:
     """Återställer fälten som är tomma i den sparade filen."""
-    return {f: None for f in butiker.FALT} | {"medlem": False, "villkor": "", "erbjudande": ""} | vara
+    ut = {f: None for f in butiker.FALT} | {"medlem": False, "villkor": "", "erbjudande": ""} | vara
+    if ut["jfr"] and not ut["jfr_enhet"]:
+        ut["jfr_enhet"] = "st"  # City Gross skriver ingen enhet för till exempel disktabletter
+    return ut
 
 
 # ---------- Jämförelse ----------
 
-def jamfor(rader: list[str], poster, erbjudanden: list[list[dict]], fulla: list[str]) -> dict:
-    """Jämför alla rader. poster(grupper) ger varorna, erbjudanden är radernas säkra träffar."""
+def jamfor(rader: list[str], poster, erbjudanden: list[list[dict]], fulla: list[str],
+           matcha=None) -> dict:
+    """Jämför alla rader. poster(grupper) ger varorna, erbjudanden är radernas säkra träffar.
+
+    Passar ingen vara hela raden prövas en enklare rad. Då finns den i "forenklad", och
+    matcha(text) ger erbjudandena för den i "enklare".
+    """
     ut = []
     for rad_, traffar in zip(rader, erbjudanden, strict=True):
         grupper = grupper_for(rad_)
-        ut.append(jamfor_rad(rad_, poster(grupper), traffar) | {"grupper": grupper})
+        r = jamfor_rad(rad_, poster(grupper), traffar)
+        if matcha and not r["antal"] and (enkel := matchning.forenkla(rad_)):
+            grupper = grupper or grupper_for(enkel)
+            m = matcha(enkel)
+            enklare = jamfor_rad(enkel, poster(grupper), m["traffar"])
+            if enklare["antal"]:
+                r = enklare | {"rad": rad_, "forenklad": enkel, "enklare": m}
+        ut.append(r | {"grupper": grupper})
     return {"rader": ut, "lista": summera(ut, fulla)}
 
 
@@ -458,13 +473,14 @@ def jamfor_rad(rad_: str, poster: list[dict], erbjudanden: list[dict]) -> dict:
             nyckel = (e["jfr_enhet"], e["butik"])
             if nyckel not in bast or e["jfr"] < bast[nyckel]["jfr"]:
                 bast[nyckel] = e
+    antal = len({tuple(identitet(e).values()) for e in kandidater})
     if not bast:
-        return {"rad": rad_, "enhet": None, "butiker": []}
+        return {"rad": rad_, "enhet": None, "butiker": [], "antal": antal}
     # Lika många butiker: den enhet som flest varor har.
     varor = Counter(e["jfr_enhet"] for e in kandidater if e["jfr"])
     butiksantal = Counter(enhet for enhet, _ in bast)
     enhet = max(butiksantal, key=lambda u: (butiksantal[u], varor[u]))
-    return {"rad": rad_, "enhet": enhet,
+    return {"rad": rad_, "enhet": enhet, "antal": antal,
             "butiker": sorted((e for (u, _), e in bast.items() if u == enhet), key=lambda e: e["jfr"])}
 
 

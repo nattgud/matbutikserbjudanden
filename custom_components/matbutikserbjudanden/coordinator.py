@@ -264,8 +264,11 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
             matchade = matchning.matcha(lasta, aktuella)
             jamforelse = sortiment.jamfor(
                 lasta, lambda g: matchning.aktuella(self.priser.poster(g), idag),
-                [r["traffar"] for r in matchade], [k.butik for k in self.priser.kallor])
+                [r["traffar"] for r in matchade], [k.butik for k in self.priser.kallor],
+                lambda text: matchning.matcha([text], aktuella)[0])
             for m, r in zip(matchade, jamforelse["rader"], strict=True):
+                if enklare := r.pop("enklare", None):
+                    m.update(traffar=enklare["traffar"], mojliga=enklare["mojliga"])
                 r["vald"] = vald = valda.get(r["rad"])
                 r["valt"] = vald and sortiment.hitta_vald(vald, [
                     *m["traffar"], *m["mojliga"],
@@ -286,7 +289,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
             while skrivet is not self._jamforelse:  # den kan ha räknats om medan vi skrev
                 skrivet = self._jamforelse
                 texter = {
-                    r["rad"]: beskrivning.text(r["butiker"], butiker.kr, r["valt"])
+                    r["rad"]: beskrivning.text(r["butiker"], butiker.kr, r["valt"], "forenklad" in r)
                     for r in skrivet["rader"]
                     # Medan priserna hämtas får en tidigare text stå kvar.
                     if r["butiker"] or r["valt"] or not self.priser.vantar(r["grupper"])}
@@ -310,10 +313,13 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
     async def async_varor(self, rad: str) -> list[dict]:
         """Alla varor som går att välja för raden."""
         idag, aktuella = dt_util.now().date(), self._aktuella()
+        text = next((r["forenklad"] for r in self._jamforelse["rader"]
+                     if r["rad"] == rad and "forenklad" in r), rad)
 
         def _varor() -> list[dict]:
-            poster = matchning.aktuella(self.priser.poster(sortiment.grupper_for(rad)), idag)
-            return sortiment.varor_for(rad, poster, matchning.matcha([rad], aktuella)[0]["traffar"])
+            grupper = sortiment.grupper_for(rad) or sortiment.grupper_for(text)
+            poster = matchning.aktuella(self.priser.poster(grupper), idag)
+            return sortiment.varor_for(text, poster, matchning.matcha([text], aktuella)[0]["traffar"])
 
         return (await self.hass.async_add_executor_job(_varor))[:MAX_VAROR]
 
@@ -336,7 +342,8 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         self.async_set_updated_data({
             "rader": tidigare["rader"] if rader is None else rader,
             "jamforelse": {
-                "rader": [r | {"hamtar": self.priser.vantar(r["grupper"])}
+                "rader": [r | {"hamtar": self.priser.vantar(r["grupper"]),
+                               "drojer": self.priser.drojer(r["grupper"])}
                           for r in self._jamforelse["rader"]],
                 "lista": self._jamforelse["lista"],
                 "kallor": self.priser.status(),

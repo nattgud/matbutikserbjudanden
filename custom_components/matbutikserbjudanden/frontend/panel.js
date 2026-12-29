@@ -63,7 +63,8 @@ small{display:block;color:var(--secondary-text-color);font-size:13px}
 .marke{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;
   background:var(--success-color,#2e7d32);color:var(--text-primary-color,#fff)}
 .marke.vald{background:var(--primary-color)}
-.val{margin-top:6px;padding:4px 12px;border-radius:999px;border:1px solid var(--divider-color);background:none;
+progress{width:100%;max-width:140px;accent-color:var(--primary-color)}
+.val{display:block;margin:6px 0 0 auto;padding:4px 12px;border-radius:999px;border:1px solid var(--divider-color);background:none;
   color:var(--primary-color);font-size:13px;cursor:pointer}
 .val[aria-pressed=true]{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
 .val:disabled{opacity:.5}
@@ -200,21 +201,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     const d = this._data;
     this._knapp.disabled = d.hamtar;
     this._knapp.textContent = d.hamtar ? "Hämtar …" : "Hämta nu";
-    const fel = d.butiker.filter((b) => b.fel).map((b) =>
-      el("span", { className: "fel" }, `${b.namn} kunde inte hämtas: ${b.fel}` +
-        (b.hamtad ? `. Visar erbjudanden från ${tid(b.hamtad)}` : "") +
-        (d.hamtar ? "." : `. Nytt försök ${tid(b.nytt_forsok)}.`)));
-    const vantar = d.butiker.filter((b) => b.vantar && !b.fel).map((b) => b.namn);
-    if (vantar.length) fel.push(el("small", {}, `${vantar.join(" och ")} hämtas nästa morgon, eftersom butiken bara tar emot automatiska besök då.`));
-    fel.push(...d.jamforelse.kallor.filter((k) => k.fel).map((k) =>
-      el("span", { className: "fel" }, `Ordinarie priser från ${k.namn} kunde inte hämtas: ${k.fel}. ` +
-        (k.nytt_forsok ? `Nytt försök ${tid(k.nytt_forsok)}.` : "Försöker igen nu."))));
-    // Butiker i samma kedja delar på anropen och blir klara samtidigt.
-    for (const k of d.jamforelse.kallor.filter((x) => x.hamtar && x.kvar)) {
-      fel.push(el("small", {}, `Hämtar ordinarie priser från ${k.namn}: ${k.av - k.kvar} av ${k.av} varugrupper klara` +
-        (k.klart && new Date(k.klart) - Date.now() > 60000
-          ? `. Takten är nu högst 4 anrop per ${k.takt} minuter, så resten kommer efter hand till omkring ${tid(k.klart)}.` : ".")));
-    }
+    const fel = [];
     const b = d.beskrivningar;
     if (b.stods === false) fel.push(el("small", {}, "Listan har inte stöd för beskrivningar, så priserna visas bara här."));
     else if (!b.pa) fel.push(el("small", {}, "Priserna visas inte i själva listan. Slå på “Visa billigaste butiken i listan” i ",
@@ -233,8 +220,8 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     // Raderna ligger i samma ordning i jämförelsen, utom i ögonblicket då listan ändras.
     const priser = new Map(d.jamforelse.rader.map((r) => [r.rad, r]));
     const rader = d.rader.map((r) => ({ ...r, pris: priser.get(r.rad) || { butiker: [] } }));
-    const syns = (r) => r.pris.butiker.length || r.pris.hamtar?.length || r.pris.vald || r.traffar.length || r.mojliga.length;
-    const vikt = (r) => (r.pris.butiker.length || r.traffar.length ? 0 : r.pris.hamtar?.length ? 1 : 2);
+    const syns = (r) => r.pris.antal || r.pris.hamtar?.length || r.pris.drojer?.length || r.pris.vald || r.traffar.length || r.mojliga.length;
+    const vikt = (r) => (r.pris.butiker.length || r.traffar.length ? 0 : r.pris.hamtar?.length || r.pris.drojer?.length ? 1 : 2);
     const nya = new Map();
     const kort = rader.filter(syns).sort((a, b) => vikt(a) - vikt(b)).map((r) => {
       // Oförändrade kort behålls, så att knappar och utfällda delar inte ritas om under fingret.
@@ -246,14 +233,59 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     });
     this._kort = nya;
     const utan = rader.filter((r) => !syns(r)).map((r) => r.rad);
-    if (utan.length) kort.push(el("section", {}, el("h2", {}, "Hittades inte"), utan.join(", ")));
+    const okand = (rad) => !priser.get(rad)?.grupper?.length;
+    const [kanda, okanda] = [utan.filter((r) => !okand(r)), utan.filter(okand)];
+    if (kanda.length) kort.push(el("section", {}, el("h2", {}, "Hittades inte"), kanda.join(", "),
+      el("small", {}, "Alla butiker är klara, men ingen har en sådan vara. Prova ett enklare ord.")));
+    if (okanda.length) kort.push(el("section", {}, el("h2", {}, "Okänd sorts vara"), okanda.join(", "),
+      el("small", {}, "Ordinarie priser kan inte hämtas för de här, och de finns inte bland erbjudandena.")));
     if (d.jamforelse.lista.butiker.length > 1) kort.unshift(this._visa_summa(d.jamforelse.lista));
+    kort.unshift(this._visa_butiker());
     if (!d.rader.length && d.lista_ok) kort.push(el("section", {}, "Inköpslistan är tom."));
     synka(this._lista, [info, ...kort]);
   }
 
+  // Läget i varje butik: vad som är klart, vad som återstår och varför.
+  _visa_butiker() {
+    const d = this._data;
+    const kallor = new Map(d.jamforelse.kallor.map((k) => [k.namn, k]));
+    const namn = [...new Set([...d.butiker.map((b) => b.namn), ...kallor.keys()])];
+    return el("section", {}, el("h2", {}, "Butikerna"), ...namn.map((n) => {
+      const b = d.butiker.find((x) => x.namn === n), k = kallor.get(n);
+      const rader = [], klara = k ? k.av - k.kvar : 0;
+      if (b?.fel) rader.push(el("small", { className: "fel" }, `Erbjudandena kunde inte hämtas: ${b.fel}.` +
+        (b.hamtad ? ` Visar dem från ${tid(b.hamtad)}.` : "") + (d.hamtar ? "" : ` Nytt försök ${tid(b.nytt_forsok)}.`)));
+      else if (b?.vantar) rader.push(el("small", {}, "Hämtas nästa morgon, eftersom butiken bara tar emot automatiska besök då."));
+      if (!k) rader.push(el("small", {}, "Har bara erbjudanden här, inga ordinarie priser."));
+      else if (k.fel && !k.hamtar) rader.push(el("small", { className: "fel" },
+        `Ordinarie priser: ${k.fel}. Nytt försök ${tid(k.nytt_forsok)}.`));
+      else if (k.hamtar && k.kvar) rader.push(el("small", {}, "Hämtar ordinarie priser" +
+        (k.klart && new Date(k.klart) - Date.now() > 60000
+          ? `, högst 4 anrop per ${k.takt} minuter. Klart omkring ${tid(k.klart)}.` : " …")));
+      return el("div", { className: "e" },
+        el("div", {}, n, ...rader),
+        el("div", { className: "pris" }, b ? el("small", {}, `${b.antal} ${b.antal === 1 ? "erbjudande" : "erbjudanden"}`) : null,
+          k?.av ? el("small", {}, k.kvar ? `${klara} av ${k.av} varugrupper` : `Alla ${k.av} varugrupper klara`) : null,
+          k?.kvar ? el("progress", { max: k.av, value: klara, "aria-label": `Hämtade varugrupper från ${n}` }) : null));
+    }));
+  }
+
+  // Varför en rad saknar priser från en del butiker.
+  _visa_lage(r) {
+    const { butiker, hamtar = [], drojer = [], grupper = [], forenklad } = r.pris;
+    const ut = [], kallor = this._data.jamforelse.kallor;
+    if (forenklad) ut.push(`Ingen vara passar hela raden, så här visas ${forenklad}.`);
+    if (!grupper.length) ut.push("Känner inte igen vilken sorts vara det är, så bara erbjudanden söks.");
+    if (hamtar.length) ut.push(`Hämtar priser från ${lista(hamtar)} …`);
+    if (drojer.length) ut.push(`Väntar på ${lista(drojer)}, som inte tar emot fler anrop just nu.`);
+    const tomma = grupper.length ? kallor.map((k) => k.namn).filter((n) =>
+      !hamtar.includes(n) && !drojer.includes(n) && !butiker.some((e) => e.butik === n)) : [];
+    if (tomma.length) ut.push(`${butiker.length || r.pris.antal ? "Inget pris att jämföra" : "Hittar ingen sådan vara"} hos ${lista(tomma)}.`);
+    return ut.map((t) => el("small", {}, t));
+  }
+
   _visa_rad(r) {
-    const { butiker, hamtar = [], vald, valt } = r.pris;
+    const { butiker, vald, valt } = r.pris;
     const valbar = (rita) => (e) => rita(e, this._valknapp(r.rad, e, vald));
     const butik = (e, i) => this._butiksrad(e, this._valknapp(r.rad, e, vald),
       [valt && samma(e, valt) ? "Valt" : "", i === 0 && butiker.length > 1 ? "Billigast" : ""]);
@@ -261,7 +293,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     const varor = this._varor.get(r.rad);
     return el("section", {},
       el("h2", {}, r.rad),
-      hamtar.length ? el("small", {}, `${butiker.length ? "Fler priser hämtas" : "Hämtar priser"} från ${lista(hamtar)}`) : null,
+      ...this._visa_lage(r),
       vald && !valt ? el("small", { className: "fel" },
         `Ditt val, ${vald.namn} hos ${vald.butik}, finns inte just nu. Billigaste butiken visas i stället. `,
         el("button", { type: "button", className: "val", onclick: () => this._valj(r.rad, null) }, "Ta bort valet")) : null,
@@ -270,7 +302,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
       this._fall_ut(`${r.rad}|butiker`, `Visa ${butiker.length - 4} butiker till`, butiker.slice(4), (e) => butik(e)),
       this._fall_ut(`${r.rad}|alla`, `Alla erbjudanden (${r.traffar.length})`, r.traffar, valbar((e, k) => this._rad(e, k))),
       this._fall_ut(`${r.rad}|mojliga`, `Möjliga träffar (${r.mojliga.length})`, r.mojliga, valbar((e, k) => this._rad(e, k))),
-      butiker.length ? this._fall_ut_varor(r.rad, varor, (e) => this._butiksrad(e, this._valknapp(r.rad, e, vald), [])) : null);
+      r.pris.antal ? this._fall_ut_varor(r.rad, varor, (e) => this._butiksrad(e, this._valknapp(r.rad, e, vald), [])) : null);
   }
 
   // Alla varor för en rad är många, så de hämtas först när man fäller ut dem.

@@ -255,13 +255,13 @@ class Hamtning(unittest.TestCase):
             return takt.period(t, kedja)
 
         takt.avvisat(t, "ica", nu)
-        self.assertEqual(takt.period(t, "ica"), 360)  # inget godkänt innan, så inget att lära
-        self.assertEqual([godkanda(19), godkanda(1)], [360, 330])
+        self.assertEqual(takt.period(t, "ica"), 1200)  # inget godkänt innan, så inget att lära
+        self.assertEqual([godkanda(19), godkanda(1)], [1200, 960])
         takt.avvisat(t, "ica", nu)
         takt.avvisat(t, "ica", nu)  # spärren sitter i, takten sänks inte igen
-        self.assertEqual(takt.period(t, "ica"), 660)
-        self.assertEqual(godkanda(200), 495)  # inte tillbaka till den avvisade takten
-        self.assertEqual(godkanda(400, nu + timedelta(days=31)), 330)
+        self.assertEqual(takt.period(t, "ica"), 1920)
+        self.assertEqual(godkanda(200), 1440)  # inte tillbaka till den avvisade takten
+        self.assertEqual(godkanda(400, nu + timedelta(days=31)), 900)
         for _ in range(9):
             godkanda(1)
             takt.avvisat(t, "ica", nu)
@@ -315,6 +315,34 @@ class Beskrivningar(unittest.TestCase):
         self.assertEqual(sortiment.hitta_vald(vald, varor)["jfr"], 60)  # erbjudandet på samma vara
         self.assertEqual(sortiment.hitta_vald(vald, varor[:1])["jfr"], 90)  # när det har gått ut
         self.assertIsNone(sortiment.hitta_vald(vald, varor[2:]))
+
+    def test_rader_som_i_recept(self):
+        varor = ["Druvor Mix Kärnfri", "Druvor Autumncrisp", "Lök Röd", "Lök Gul", "Vitlök", "Gräslök", "Prosciutto Crudo",
+                 "Rökt Skinka", "Cocktailtomat Kvist", "Tomat Runda", "Kammusslor", "Musslor", "Grillost",
+                 "Vitlök & Örter Färskost", "Blåmögelost", "Cheddar Lagrad 12 Mån", "Präst Lagrad", "Ölkorv"]
+        poster = [matchning.indexera(butiker.rad(namn=n, butik="A", pris=9, jfr=9, jfr_enhet="kg")) for n in varor]
+        for rad, svar in (
+                ("1 liten klase kärnfria vindruvor", ["Druvor Mix Kärnfri"]),
+                ("1 knippe färsk gräslök", ["Gräslök"]),
+                ("1 liten rödlök", ["Lök Röd"]),
+                ("1 vitlök", ["Vitlök"]),
+                ("1 paket parma skinka (ca 80–100 g)", ["Prosciutto Crudo"]),
+                ("1 liten ask körsbärs tomater", ["Cocktailtomat Kvist"]),
+                ("5 st stora pilgrimsmusslor", ["Kammusslor"]),
+                ("1 grillost, halloumi", ["Grillost"]),
+                ("1 ask färskost (örtor) (ca 200 g)", ["Vitlök & Örter Färskost"]),
+                ("1 bit mögelost, blå (ca 150 g)", ["Blåmögelost"]),
+                ("1 bit lagrad ost, cheddar (ca 150 g)", ["Cheddar Lagrad 12 Mån"]),
+                ("ölkorv (slantar)", ["Ölkorv"]),
+                ("mjölk laktosfri", [])):
+            r = sortiment.jamfor([rad], lambda g: poster, [[]], [], lambda t: matchning.matcha([t], [])[0])["rader"][0]
+            text = r.get("forenklad", rad)
+            self.assertEqual([e["namn"] for e in sortiment.varor_for(text, poster, [])], svar, rad)
+
+    def test_krav_forenklas_aldrig(self):
+        for rad in ("mjölk laktosfri", "glutenfritt bröd", "vegansk ost"):
+            self.assertIsNone(matchning.forenkla(rad), rad)
+        self.assertEqual(matchning.forenkla("1 knippe färsk gräslök"), "gräslök")
 
     def test_varor_for(self):
         poster = [matchning.indexera(butiker.rad(namn=n, butik="A", pris=j, jfr=j, jfr_enhet="l"))

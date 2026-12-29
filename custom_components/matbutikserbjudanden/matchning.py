@@ -19,7 +19,20 @@ _MANGD = re.compile(
     r"|\bx\s*\d+\b")
 _STOPPORD = {"och", "eller", "med", "utan", "till", "av", "på", "för", "en", "ett", "några", "lite",
              "ca", "gärna", "st", "kg", "g", "l", "dl", "paket", "burk", "burkar", "påse", "påsar",
-             "flaska", "flaskor", "förp", "valfri", "valfritt", "extra"}
+             "flaska", "flaskor", "förp", "valfri", "valfritt", "extra",
+             # Mängder och storlekar som i recept: "1 liten klase", "1 bit".
+             "liten", "litet", "små", "stor", "stort", "stora", "mellanstor", "ungefär", "cirka", "styck",
+             "klase", "klasar", "knippe", "knippen", "bunt", "ask", "askar", "bit", "bitar", "skiva", "skivor",
+             "kruka", "krukor", "nät", "tub", "tuber", "näve", "nypa", "klyfta", "klyftor", "msk", "tsk", "krm",
+             "förpackning", "förpackningar", "paketet"}
+# Storleken inom parentes: "(ca 80–100 g)". Parenteser utan siffror får vara kvar.
+_PARENTES = re.compile(r"\([^)]*\d[^)]*\)")
+_FARGAD = re.compile(r"(?<!\w)(röd|gul|vit|grön|svart|blå)([^\W\d_]{3,})(?!\w)")
+# Krav som aldrig får tas bort, för då kan fel vara föreslås till den som är allergisk.
+_KRAV = re.compile(r"(?:laktos|gluten|mjölk|nöt|ägg|soja|socker|alkohol|vete)fri|vegan|vegetarisk|växtbas|halal|kosher")
+# Egenskaper kan inte ensamma säga vilken vara det är.
+_EGENSKAP = re.compile(r"(?:fri|fria|fritt|fryst|frysta|färsk|färska|färskt|eko|ekologisk[at]?|rökt|kokt|"
+                       r"skivad|skivat|riven|rivet|mald|malen|hackad|hackade|naturell|röd|gul|vit|grön|svart|blå)$")
 
 # Grundformer som ser böjda ut men inte är det. Gäller även sist i sammansättningar.
 _OBOJLIGA = ("socker", "peppar", "vatten", "papper", "ingefär", "choklad", "file", "smör",
@@ -91,8 +104,29 @@ def _ord(text: str | None) -> list[str]:
 
 def sokord(rad: str) -> list[str]:
     """'2 l mjölk (laktosfri)' -> ['mjölk', 'laktosfri']."""
-    text = _MANGD.sub(" ", rad.casefold())
-    return [o for o in _ord(text) if o not in _STOPPORD and len(o) > 1]
+    alla = [o for o in _ord(_utan_mangd(rad)) if len(o) > 1]
+    return [o for o in alla if o not in _STOPPORD] or alla
+
+
+def _utan_mangd(rad: str) -> str:
+    return _MANGD.sub(" ", _PARENTES.sub(" ", rad.casefold()))
+
+
+def forenkla(rad: str) -> str | None:
+    """Bara ordet som säger vad varan är: "färska kycklingklubbor grillade" -> "kycklingklubbor".
+
+    Används när ingen vara passar hela raden. None om det inte går att förenkla,
+    eller om raden har ett krav som laktosfri.
+    """
+    if _KRAV.search(rad.casefold()):
+        return None
+    ord_ = sokord(rad)
+    kvar = [o for o in ord_ if _ordets_typer(o)]
+    if not kvar:
+        # Huvudordet står sist, före ett eventuellt tillägg: "mini krustader, 24 st".
+        fore = sokord(re.split(r"[,(]", _PARENTES.sub(" ", rad))[0]) or ord_
+        kvar = [o for o in fore if not _EGENSKAP.search(o)][-1:]
+    return " ".join(kvar) if kvar and kvar != ord_ else None
 
 
 # ---------- Varutyper ----------
@@ -220,16 +254,23 @@ def _tolka_rad(rad: str) -> tuple[list[str], frozenset[str], dict[str, str]]:
 
 def _varianter(rad: str) -> list[str]:
     """Raden själv och samma rad med andra namn på varan: "rostat bröd" -> "toast"."""
-    text = " ".join(_MANGD.sub(" ", rad.casefold()).split())
-    ut = [rad]
-    for grupp in ALIAS:
-        # Längsta namnet först, så att "coca cola" byts ut i sin helhet.
-        for namn in sorted(grupp, key=len, reverse=True):
-            monster = rf"(?<!\w){re.escape(namn)}(?!\w)"
-            if re.search(monster, text):
-                ut += [re.sub(monster, annat, text) for annat in grupp if annat != namn]
-                break
-    return ut
+    ord_ = [o for o in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", _utan_mangd(rad)) if o not in _STOPPORD]
+    texter = [" ".join(ord_)]
+    if 1 < len(ord_) <= 4:  # särskrivet: "parma skinka" -> "parmaskinka"
+        texter += [" ".join([*ord_[:i], ord_[i] + ord_[i + 1], *ord_[i + 2:]]) for i in range(len(ord_) - 1)]
+    # "rödlök" -> "röd lök", eftersom butiken kan skriva "Lök Röd". Men vitlök är inte vit lök.
+    isar = _FARGAD.sub(lambda m: m[0] if stam(m[0]) in _HELA or stam(m[2]) not in _HELA
+                       else f"{m[1]} {m[2]}", texter[0])
+    ut = [rad, *texter[1:], *([isar] if isar != texter[0] else [])]
+    for text in texter:
+        for grupp in ALIAS:
+            # Längsta namnet först, så att "coca cola" byts ut i sin helhet.
+            for namn in sorted(grupp, key=len, reverse=True):
+                monster = rf"(?<!\w){re.escape(namn)}(?!\w)"
+                if re.search(monster, text):
+                    ut += [re.sub(monster, annat, text) for annat in grupp if annat != namn]
+                    break
+    return list(dict.fromkeys(ut))
 
 
 def _passar(sokt: list[str], typer: frozenset[str], hela_typer: dict[str, str], post: dict) -> int | None:

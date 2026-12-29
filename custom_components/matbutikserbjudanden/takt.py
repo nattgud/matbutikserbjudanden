@@ -5,10 +5,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 ANTAL = 4               # så många anrop ryms i varje period
-# Sekunder. ICA svarar 202 som AWS WAF gör, och där utlöses kontrollen av fem anrop på fem minuter
-# (regeln TGT_VolumetricIpTokenAbsent). ICA har inte själva angett någon gräns.
-START = {"ica": 360.0}
-SNABBAST = {"ica": 330.0}
+# Sekunder. ICA har inte angett någon gräns, men har svarat 202 på det femte anropet på tio minuter.
+START = {"ica": 1200.0}
+SNABBAST = {"ica": 900.0}
 LANGSAMMAST = 3600.0
 EFTER_NEJ = 60.0        # kortaste perioden för en kedja som har sagt ifrån
 PROVA_EFTER = 20        # godkända anrop i rad innan perioden kortas
