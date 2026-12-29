@@ -230,6 +230,97 @@ def lidl(s, _):
     return list(unika.values())
 
 
+# ---------- ÖoB (samma annonsblad i hela landet) ----------
+
+# Bladets text saknar struktur: "SPARA 20.- NU 59 90 /st GEVALIA SNABBKAFFE Refill 200 g.
+# (79,90) Jfr.pris 299,50/kg". Bara entydiga erbjudanden tas med, hellre ett för lite än fel pris.
+_OOB_SPARA = re.compile(r"SPARA \d+(?: ?\.-| \d\d(?!\d| ?\.-))(?: ?/\w+)?")
+_OOB_ORD = r"[A-ZÅÄÖÉÜ][A-ZÅÄÖÉÜ’'&/.-]*"
+_OOB_VARA = re.compile(
+    r"(?<![\d.,x-])(?<! \d )(?<! \d\d )(?:(?P<antal>\d{1,2}) )?"
+    r"(?:(?P<kr>\d{1,4}) ?\.-|(?P<kr2>\d{1,3}) (?P<ore>\d\d)(?!\d| ?\.-|[,x-]))"
+    r"(?P<mellan>(?: ?(?:NU|§|FR\.|/(?:st|förp|hg|kg)\b\.?))*) ?"
+    rf"(?P<namn>{_OOB_ORD}(?: (?:{_OOB_ORD}|&|/|[–-](?= MAX)|\d+(?= KG/KUND)|\d+/KUND))*)(?![a-zåäöé])")
+# Här börjar nästa varas siffror, även om den varan inte gick att tolka.
+_OOB_NASTA = re.compile(r"(?<![\d.,x-])\d{1,4} (?:\d\d(?![\d,x-])|\.-)|\d\.-|§")
+_OOB_BRUS = re.compile(r"§|J ?fr\b|Alla tillbehör|\+pant|Mixa fritt|Nyhet!|F(?:ast|AST) (?:klubbdeal|LÅGPRIS)|\d+- ?pack\s*$")
+_MANADER = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+
+
+def oobdatum(text, idag):
+    """'gäller v.53 (28 dec–3 jan)' -> (från, till). Utan datum antas innevarande vecka."""
+    m = re.search(r"\((\d{1,2})(?: ([a-z]{3})[a-z]*\.?)? ?[–-] ?(\d{1,2}) ([a-z]{3})[a-z]*\.?\)", text)
+    if not m or m[4] not in _MANADER or (m[2] or m[4]) not in _MANADER:
+        mandag = idag - timedelta(days=idag.weekday())
+        return mandag, mandag + timedelta(days=6)
+    slutmanad = _MANADER.index(m[4]) + 1
+    till = min((date(ar, slutmanad, int(m[3])) for ar in (idag.year - 1, idag.year, idag.year + 1)),
+               key=lambda d: abs(d - idag))
+    startmanad = _MANADER.index(m[2] or m[4]) + 1
+    return date(till.year - (startmanad > slutmanad), startmanad, int(m[1])), till
+
+
+def tolka_oob(sida, idag=None):
+    start = sida.find('"pageTexts":')
+    if start < 0:
+        raise ValueError("hittar inte annonsbladets text (ändrad struktur?)")
+    sidor = json.JSONDecoder().raw_decode(sida[start + len('"pageTexts":'):].lstrip())[0]
+    fran, till = oobdatum(" ".join(sidor), idag or date.today())
+    ut = []
+    for text in sidor:
+        text = _OOB_SPARA.sub("§", " ".join(text.split()))
+        text = re.sub(r"(/(?:kg|l|st))(?=[A-ZÅÄÖ])", r"\1 ", text)
+        varor = list(_OOB_VARA.finditer(text))
+        for i, m in enumerate(varor):
+            namn = m["namn"]
+            if sum(len(o) == 1 and o.isalpha() for o in namn.split()) > 1:
+                continue  # "PA R T Y": spärrad text går inte att läsa säkert
+            grans = re.search(r"\s*[–-]? MAX (\d+)( KG)?/KUND", namn)
+            if grans:
+                namn = namn[:grans.start()]
+            namn = " ".join(o.capitalize() for o in namn.replace("- ", "").strip(" /&–-.").split())
+            if not re.search(r"[^\W\d_]{3}", namn):
+                continue
+            slut = varor[i + 1].start() if i + 1 < len(varor) else len(text)
+            resten = _OOB_NASTA.split(text[m.end():slut])[0]
+            jfr_m = re.search(r"Jfr\.? ?pris", resten)
+            jfr, jfr_enhet = jamforpris(resten[jfr_m.end():]) if jfr_m else (None, None)
+            info = resten[:jfr_m.start()] if jfr_m else resten
+            ord_m = re.search(r"\((\d+(?:,\d+)?)(?:,-)?(?:-(\d+(?:,\d+)?))?(?:,-)?(?: ?/ ?\w+\.?)?\)", info)
+            if ord_m:
+                info = info[:ord_m.start()]
+            info = _OOB_BRUS.split(info)[0].strip(" .")
+
+            pris = tal(m["kr"]) if m["kr"] else int(m["kr2"]) + int(m["ore"]) / 100
+            antal = int(m["antal"] or 1)
+            ordinarie = tal(ord_m[1]) if ord_m else None
+            # Ett pris över det ordinarie betyder att siffrorna har blandats ihop.
+            if pris <= 0 or antal < 1 or (ord_m and pris / antal > tal(ord_m[2] or ord_m[1])):
+                continue
+            per = re.search(r"/(st|förp|hg|kg)", m["mellan"])
+            if per and per[1] in ("hg", "kg"):
+                jfr, jfr_enhet = round(pris * (10 if per[1] == "hg" else 1), 2), "kg"
+            visa = f"{antal} för {kr(pris)} kr" if antal > 1 else (
+                ("Från " if "FR." in m["mellan"] else "") + f"{kr(pris)} kr" + (per[0] if per else ""))
+            storlek = re.search(r"\d[\d,x-]* ?(?:g|kg|cl|ml|l|liter|LITER)\b", info)
+            if storlek:
+                info = info.removeprefix(storlek[0]).strip(" .,")
+            nara = text[max(0, m.start() - 20):m.start()]
+            ut.append(rad(
+                namn=namn, storlek=storlek[0].lower() if storlek else None, erbjudande=visa, pris=pris,
+                antal=antal, ordinarie=ordinarie, jfr=jfr, jfr_enhet=jfr_enhet,
+                villkor=". ".join(filter(None, [
+                    info, f"Max {grans[1]}{' kg' if grans[2] else ''} per kund" if grans else "",
+                    "Pant tillkommer" if "+pant" in nara else "",
+                    "Kan kräva medlemskap" if "klubbdeal" in nara + resten else ""])),
+                fran=fran.isoformat(), till=till.isoformat()))
+    return ut
+
+
+def oob(s, _):
+    return tolka_oob(hamta(s, "https://ipaper.ipapercms.dk/oob/").text)
+
+
 # ---------- Coop (hämtningen finns i coop.py) ----------
 
 def tolka_coop(kort, idag=None):
@@ -261,7 +352,8 @@ def tolka_coop(kort, idag=None):
     return ut
 
 
-KEDJOR = {"ica": ica, "willys": willys, "citygross": citygross, "lidl": lidl}
+KEDJOR = {"ica": ica, "willys": willys, "citygross": citygross, "lidl": lidl,
+          "oob": oob}
 
 
 def hamta_butik(kedja, id_):

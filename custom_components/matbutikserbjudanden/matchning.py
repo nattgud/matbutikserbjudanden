@@ -116,7 +116,7 @@ def _passar(sokt: list[str], post: dict) -> int | None:
             betyg = MOJLIG
             i_namnet = True
         samst = max(samst, betyg)
-    if samst < MOJLIG and not any(m in o for m in _SMAKSATT for o in sokt):
+    if samst < MOJLIG and not any(m in stam(o) for m in (*_SMAKSATT, "nöt") for o in sokt):
         vara = " ".join(o for falt in ("namn", "ovrigt", "kategori") for o, _ in post[falt])
         if any(m in vara for m in _SMAKSATT):
             return MOJLIG
@@ -146,6 +146,17 @@ def aktuella(index: list[dict], idag: date) -> list[dict]:
     dag = idag.isoformat()
     return [p for p in index
             if (p["erbjudande"]["fran"] or dag) <= dag <= (p["erbjudande"]["till"] or dag)]
+
+
+def sla_ihop(gamla: list[dict], nya: list[dict], idag: date) -> list[dict]:
+    """Nya erbjudanden ersätter gamla, om inte alla nya börjar gälla senare.
+
+    Lägger butiken ut nästa veckas blad i förväg ska den här veckans ligga kvar så länge.
+    """
+    dag = idag.isoformat()
+    if any((e["fran"] or dag) <= dag for e in nya):
+        return nya
+    return [e for e in gamla if (e["fran"] or dag) <= dag <= (e["till"] or "")] + nya
 
 
 def matcha(rader: list[str], index: list[dict]) -> list[dict]:

@@ -193,6 +193,8 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
                 continue
             for r in rader:
                 r["butik"] = namn
+            gamla = self._sparat.get(nyckel, {}).get("erbjudanden", [])
+            rader = matchning.sla_ihop(gamla, rader, dt_util.now().date())
             self._sparat[nyckel] = {
                 "hamtad": dt_util.utcnow().isoformat(), "fel": None, "erbjudanden": rader}
         return misslyckade

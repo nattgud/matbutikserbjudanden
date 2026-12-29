@@ -18,6 +18,7 @@ BUTIKER = [
     ("Willys Hemma Kristianstad", "willys", "2819"),
     ("City Gross Kristianstad", "citygross", "3220"),
     ("Lidl", "lidl", ""),
+    ("ÖoB Kristianstad", "oob", ""),
     ("Stora Coop Härlöv", "coop", "stora-coop/stora-coop-harlov"),
     ("Coop City Kristianstad", "coop", "coop/coop-city-kristianstad"),
     ("Coop Sommarlust", "coop", "coop/coop-sommarlust"),

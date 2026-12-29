@@ -1,5 +1,6 @@
 """Kör: python -m unittest discover tests   (kräver requests och beautifulsoup4)"""
 from datetime import date
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -33,6 +34,7 @@ class Matchning(unittest.TestCase):
             ("ost", "Mellanrost", "nej"), ("ägg", "Skoinlägg", "nej"), ("läsk", "Sidfläsk", "nej"),
             ("öl", "Vetemjöl", "nej"), ("lök", "Vitlök", "nej"), ("lök", "Rödlök", "ja"),
             ("ost", "Tortillachips Ost", "kanske"), ("chips", "Tortillachips Ost", "ja"),
+            ("jordnötter", "OLW Jordnötter", "ja"),
             ("laktosfri mjölk", "Mjölk", "nej"), ("köttfärs", "Nötfärs", "ja"),
         ]:
             self.assertEqual(traff(rad, namn), vantat, (rad, namn))
@@ -52,6 +54,50 @@ class Sokning(unittest.TestCase):
         ix = index("Tomatketchup", kategori="Skafferivaror") + index("Zoégas", kategori="Kaffe, te")
         self.assertEqual([e["namn"] for e in matchning.sok(ix, "kaffe")], ["Zoégas"])
         self.assertEqual([e["namn"] for e in matchning.sok(ix, "skafferi")], ["Tomatketchup"])
+
+
+class Oob(unittest.TestCase):
+    def tolka(self, text, idag=date(2026, 12, 29)):
+        return {r["namn"]: r for r in butiker.tolka_oob('x"pageTexts":' + json.dumps([text]) + ",y", idag)}
+
+    def test_priser(self):
+        r = self.tolka("SPARA 20.- NU 59 90 /st TESTKAFFE - MAX 3/KUND Refill 200 g. (79,90) Jfr.pris 299,50/kg "
+                       "Mixa fritt! SPARA 58 70 +pant 12 100.- LÄSK 33 cl. (13,90/st) Jfr.pris 25/l "
+                       "FR. 10-pack 52,90 24 90 JORDNÖTTER 300 g. Jfr.pris 83/kg "
+                       "SPARA 1 46 /hg NU 7 99 /hg LÖSGODIS (9,45/hg)")
+        falt = lambda n: [r[n][f] for f in ("pris", "antal", "ordinarie", "jfr", "jfr_enhet", "storlek")]
+        self.assertEqual(falt("Testkaffe"), [59.9, 1, 79.9, 299.5, "kg", "200 g"])
+        self.assertIn("Max 3 per kund", r["Testkaffe"]["villkor"])
+        self.assertEqual(falt("Läsk"), [100, 12, 13.9, 25, "l", "33 cl"])
+        self.assertIn("Pant", r["Läsk"]["villkor"])
+        self.assertEqual(falt("Jordnötter"), [24.9, 1, None, 83, "kg", "300 g"])
+        self.assertEqual(falt("Lösgodis"), [7.99, 1, 9.45, 79.9, "kg", None])
+
+    def test_osakert_hoppas_over(self):
+        # Pris över ordinarie, spärrad text, och en vara utan namn vars jämförpris inte får smitta.
+        r = self.tolka("89 90 TVÅL (19,90) 39 90 PA R T Y B R I L LO R 18 90 POPCORN Salt. 24 90 300 g. Jfr.pris 83/kg")
+        self.assertEqual(list(r), ["Popcorn"])
+        self.assertIsNone(r["Popcorn"]["jfr"])
+
+    def test_datum(self):
+        for text, idag, vantat in [
+            ("v.53 (28 dec–3 jan)", date(2026, 12, 29), ("2026-12-28", "2027-01-03")),
+            ("v.53 (28 dec–3 jan)", date(2027, 1, 2), ("2026-12-28", "2027-01-03")),
+            ("v.1 (4–10 jan)", date(2026, 12, 31), ("2027-01-04", "2027-01-10")),
+            ("utan datum", date(2026, 12, 30), ("2026-12-28", "2027-01-03")),
+        ]:
+            self.assertEqual(tuple(d.isoformat() for d in butiker.oobdatum(text, idag)), vantat, (text, idag))
+
+
+class Bladbyte(unittest.TestCase):
+    def test_nasta_vecka_i_forvag(self):
+        nu = [butiker.rad(namn="Nu", fran="2026-12-28", till="2027-01-03")]
+        sen = [butiker.rad(namn="Sen", fran="2027-01-04", till="2027-01-10")]
+        namn = lambda *a: [e["namn"] for e in matchning.sla_ihop(*a)]
+        self.assertEqual(namn(nu, sen, date(2027, 1, 2)), ["Nu", "Sen"])
+        self.assertEqual(namn(nu + sen, sen, date(2027, 1, 3)), ["Nu", "Sen"])  # inga dubbletter
+        self.assertEqual(namn(nu + sen, sen, date(2027, 1, 4)), ["Sen"])
+        self.assertEqual(namn(sen, nu, date(2026, 12, 29)), ["Nu"])
 
 
 class Coop(unittest.TestCase):

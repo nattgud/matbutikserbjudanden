@@ -64,6 +64,8 @@ response_variable: svar
 - Kl. 06:00 gäller Home Assistants tidszon. Var servern avstängd då hämtas erbjudandena vid nästa start.
 - Erbjudanden som inte har börjat gälla döljs och dyker upp på startdagen. ICA anger inget
   startdatum, så där visas allt som ligger på butikens erbjudandesida.
+- ÖoB läses ur annonsbladet, som är samma i hela landet. Bladets text är ostrukturerad, så bara
+  erbjudanden som går att tolka entydigt tas med. Procentrabatter på hela varugrupper saknas.
 - Misslyckas en butik görs två nya försök med en timmes mellanrum. De gamla erbjudandena ligger
   kvar tills de går ut.
 - Mängder i raden ("2 l mjölk") ignoreras. Osäkra träffar, som *Kaffefilter* för "kaffe", hamnar
