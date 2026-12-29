@@ -60,6 +60,19 @@ data:
 response_variable: svar
 ```
 
+## Billigaste butiken direkt i listan
+
+Slå på *Visa billigaste butiken i listan* i integrationens inställningar. Då står det under varje vara i
+Home Assistants vanliga listvy, till exempel:
+
+> 🏷️ Billigast: ICA Maxi Kristianstad, 50 kr/kg (2 för 50 kr, till 3 jan)
+
+- Kräver en lista med beskrivningar, till exempel en lokal att-göra-lista, Google Tasks, Todoist eller
+  Bring. Home Assistants inbyggda *Shopping list* har inga.
+- Beskrivningar du själv har skrivit ändras aldrig. Lägger du till egen text efter vår blir den din.
+- Texten tas bort när varan bockas av, när du stänger av valet och när integrationen tas bort.
+- Synkas listan syns texten för alla som delar den.
+
 ## Prisjämförelsen
 
 | Butik | Erbjudanden | Ordinarie priser |

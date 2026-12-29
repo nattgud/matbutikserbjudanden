@@ -371,8 +371,9 @@ def tolka_coop(kort: list[dict], idag: date) -> list[dict]:
 
 # ---------- Hämtning (ett anrop per kategori) ----------
 
-def ny_session() -> requests.Session:
+def ny_session(kedja: str) -> requests.Session:
     s = requests.Session()
+    s.paus = butiker.PAUSER.get(kedja, butiker.PAUS)
     s.headers.update({"User-Agent": butiker.UA, "Accept-Language": "sv-SE,sv;q=0.9",
                       "Accept": "application/json, text/html;q=0.9"})
     return s

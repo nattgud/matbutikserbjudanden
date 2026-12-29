@@ -5,6 +5,7 @@ DOMAIN = "matbutikserbjudanden"
 CONF_LISTA = "inkopslista"
 CONF_BUTIKER = "butiker"
 CONF_WEBBLASARE = "webblasare"
+CONF_BESKRIVNINGAR = "beskrivningar"
 
 # Hämtningen körs varje dag 06:00 i Home Assistants tidszon. De flesta erbjudanden byts på
 # måndagar, men butikerna lägger ut nya även andra dagar.

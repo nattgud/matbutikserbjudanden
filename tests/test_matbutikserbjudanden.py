@@ -10,7 +10,7 @@ import unittest
 paket = types.ModuleType("mbe")
 paket.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "matbutikserbjudanden")]
 sys.modules["mbe"] = paket
-from mbe import butiker, matchning, sortiment, vanor  # noqa: E402
+from mbe import beskrivning, butiker, matchning, sortiment, vanor  # noqa: E402
 
 
 def index(*namn, **k):
@@ -249,7 +249,42 @@ class Hamtning(unittest.TestCase):
     def test_willys_tider(self):
         for timme, svar in ((3, False), (4, True), (8, True), (9, False)):
             self.assertEqual(butiker.far_hamtas("willys", datetime(2026, 12, 29, timme, tzinfo=UTC)), svar)
+        with sortiment.ny_session("willys") as w, sortiment.ny_session("ica") as i:
+            self.assertEqual((w.paus, i.paus), (10, butiker.PAUS))
         self.assertTrue(butiker.far_hamtas("ica", datetime(2026, 12, 29, 15, tzinfo=UTC)))
+
+
+
+class Beskrivningar(unittest.TestCase):
+    ERBJUDANDE = {"butik": "ICA Maxi", "jfr": 50.0, "jfr_enhet": "kg", "erbjudande": "2 för 50 kr (*max 1*)",
+                  "till": "2027-01-03", "medlem": True}
+    ORDINARIE = {"butik": "City Gross", "jfr": 10.83, "jfr_enhet": "l", "erbjudande": "16,25 kr", "till": None}
+
+    def test_text(self):
+        def text(*b):
+            return beskrivning.text(list(b), butiker.kr)
+        self.assertEqual(text(self.ERBJUDANDE, self.ORDINARIE),
+                         "🏷️ Billigast: ICA Maxi, 50 kr/kg (2 för 50 kr max 1, till 3 jan, medlemspris)")
+        self.assertEqual(text(self.ORDINARIE), "🏷️ Hittad hos: City Gross, 10,83 kr/l")
+        self.assertIsNone(text())
+        for t in (text(self.ERBJUDANDE, self.ORDINARIE), text(self.ORDINARIE),
+                  text(self.ORDINARIE | {"butik": "Coop (hemleverans)", "jfr": 1249.5})):
+            self.assertTrue(beskrivning.ar_var(t), t)
+
+    def test_ror_inte_egna_beskrivningar(self):
+        var = beskrivning.text([self.ORDINARIE], butiker.kr)
+        for t in ("Laktosfri", "", None, var + " köp två", var + "\nLaktosfri", "Laktosfri\n" + var):
+            self.assertFalse(beskrivning.ar_var(t), t)
+
+    def test_andringar(self):
+        var, ny = "🏷️ Billigast: Lidl, 9 kr/l", "🏷️ Billigast: City Gross, 8 kr/l"
+        def rad(uid, summary, description=None, status="needs_action"):
+            return {"uid": uid, "summary": summary, "description": description, "status": status}
+        rader = [rad("1", "mjölk"), rad("2", "mjölk", ny), rad("3", "mjölk", var), rad("4", "mjölk", "Laktosfri"),
+                 rad("5", "ost", var), rad("6", "te", var), rad("7", "mjölk", var, "completed"),
+                 rad("8", "mjölk", None, "completed"), rad("9", "mjölk", "Egen", "completed")]
+        self.assertEqual(beskrivning.andringar(rader, {"mjölk": ny, "ost": None}),
+                         [("1", ny), ("3", ny), ("5", None), ("7", None)])
 
 
 if __name__ == "__main__":

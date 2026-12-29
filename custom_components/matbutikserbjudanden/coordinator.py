@@ -25,9 +25,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import butiker, coop, matchning, sortiment
+from . import beskrivning, butiker, coop, markning, matchning, sortiment
 from .const import (
     BUTIKER,
+    CONF_BESKRIVNINGAR,
     CONF_BUTIKER,
     CONF_LISTA,
     CONF_WEBBLASARE,
@@ -67,6 +68,8 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
     def __init__(self, hass: HomeAssistant, entry: ErbjudandenEntry) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         self.lista: str = entry.options[CONF_LISTA]
+        self._skriver: bool = entry.options.get(CONF_BESKRIVNINGAR, False)
+        self._skrivlas = asyncio.Lock()
         self._webblasare: str = entry.options.get(CONF_WEBBLASARE, "")
         valda = set(entry.options[CONF_BUTIKER])
         self._butiker = [b for b in BUTIKER if butiks_id(b[1], b[2]) in valda]
@@ -251,6 +254,21 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         matchade, self._jamforelse = await self.hass.async_add_executor_job(_rakna)
         self.priser.notera({g for r in self._jamforelse["rader"] for g in r["grupper"]})
         self._publicera(matchade, rader is not None)
+        if rader is not None and not self._skrivlas.locked():
+            # I bakgrunden, eftersom listor i molnet kan vara långsamma.
+            self.config_entry.async_create_background_task(
+                self.hass, self._async_skriv_beskrivningar(), f"{DOMAIN} beskrivningar")
+
+    async def _async_skriv_beskrivningar(self) -> None:
+        async with self._skrivlas:
+            skrivet = None
+            while skrivet is not self._jamforelse:  # den kan ha räknats om medan vi skrev
+                skrivet = self._jamforelse
+                texter = {
+                    r["rad"]: beskrivning.text(r["butiker"], butiker.kr) for r in skrivet["rader"]
+                    # Medan priserna hämtas får en tidigare text stå kvar.
+                    if r["butiker"] or not self.priser.vantar(r["grupper"])}
+                await markning.async_skriv(self.hass, self.lista, texter if self._skriver else None)
 
     @callback
     def _publicera(self, rader: list[dict] | None = None, lista_ok: bool | None = None) -> None:

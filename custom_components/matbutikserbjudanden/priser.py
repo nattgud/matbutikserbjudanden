@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
+from typing import Any
 from zlib import crc32
 
 import requests
@@ -146,6 +147,8 @@ class Priser:
     def _saknas(self, kalla: Kalla) -> list:
         """Kategorier att hämta nu: först de på listan, sedan de som brukar stå där."""
         nu = dt_util.now()
+        if not butiker.far_hamtas(kalla.kedja, nu):
+            return []  # timkontrollen hämtar när butiken tar emot besök igen
         if (fel := self._fel.get(kalla.nyckel)) and datetime.fromisoformat(fel["igen"]) > nu:
             return []
         grans = vanor.veckostart(nu, HAMTA_TIMME)
@@ -242,7 +245,7 @@ class Priser:
             id_ = kat
 
         def _hamta() -> list[dict]:
-            with sortiment.ny_session() as s:
+            with sortiment.ny_session(kalla.kedja) as s:
                 try:
                     if kalla.kedja == "ica":
                         return sortiment.hamta_ica(s, kalla.id, id_, idag)
@@ -267,7 +270,7 @@ class Priser:
         await self._async_vanta_pa_tur(kalla.kedja)
 
         def _hamta() -> dict[str, str]:
-            with sortiment.ny_session() as s:
+            with sortiment.ny_session(kalla.kedja) as s:
                 return sortiment.hamta_ica_trad(s, kalla.id)
 
         self._trad[kalla.nyckel] = {
@@ -284,8 +287,9 @@ class Priser:
         self._lager.async_delay_save(self._data, SPARA_EFTER)
 
     @callback
-    def _spara_nu(self) -> None:
-        self._hass.async_create_task(self._lager.async_save(self._data()))
+    def _spara_nu(self) -> Coroutine[Any, Any, None]:
+        """Home Assistant väntar in sparningen innan integrationen laddas om eller tas bort."""
+        return self._lager.async_save(self._data())
 
     # ---------- Läsning ----------
 

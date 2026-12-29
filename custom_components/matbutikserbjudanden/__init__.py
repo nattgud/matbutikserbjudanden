@@ -15,8 +15,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from . import websocket
-from .const import DOMAIN
+from . import markning, websocket
+from .const import CONF_LISTA, DOMAIN
 from .coordinator import Erbjudanden, ErbjudandenEntry, lager
 from .matchning import SORTERING
 from .priser import prislager
@@ -79,5 +79,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ErbjudandenEntry) -> bo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ErbjudandenEntry) -> None:
+    await markning.async_skriv(hass, entry.options[CONF_LISTA], None)
     await lager(hass).async_remove()
     await prislager(hass).async_remove()
