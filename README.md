@@ -69,7 +69,10 @@ response_variable: svar
 - Misslyckas en butik görs två nya försök med en timmes mellanrum. De gamla erbjudandena ligger
   kvar tills de går ut.
 - Mängder i raden ("2 l mjölk") ignoreras. Osäkra träffar, som *Kaffefilter* för "kaffe", hamnar
-  under **Möjliga träffar**. Undantag och synonymer ändras överst i `matchning.py`.
+  under **Möjliga träffar**.
+- Skriver du bara en varutyp, som "bröd", "ost" eller "frukt", matchar alla varor av den typen, även
+  *Levain* och *Brie*. Singular och plural ger samma träffar. Varutyper och alias ("rostat bröd" =
+  "toast") ligger i `varutyper.py`, undantag överst i `matchning.py`.
 - Butikerna är förvalda för Kristianstad och ligger i `const.py`. Egna ändringar i filerna skrivs
   över när du uppdaterar via HACS.
 - Ändrar en butik sin webbplats kan just den butiken sluta fungera. Felet visas då i panelen.

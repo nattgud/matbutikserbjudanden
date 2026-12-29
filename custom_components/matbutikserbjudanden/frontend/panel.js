@@ -60,6 +60,19 @@ form label{display:flex;align-items:center;gap:6px}
 [hidden]{display:none!important}
 `;
 
+// Samma ordstam som stam() i matchning.py, med reglerna därifrån.
+const stam = (ord, r) => {
+  const o = ord.replace(/[éèêëáàâíìóòôúùñç]/g, (t) => t.normalize("NFD")[0]);
+  if (!r) return o;
+  if (r.korta[o]) return r.korta[o];
+  for (const [bojd, grund] of Object.entries(r.special)) {
+    if (o.endsWith(bojd)) return o.slice(0, -bojd.length) + grund;
+  }
+  if (r.obojliga.some((x) => o.endsWith(x))) return o;
+  const andelse = r.andelser.find((x) => o.endsWith(x) && o.length - x.length >= 3);
+  return andelse ? o.slice(0, -andelse.length) : o;
+};
+
 class MatbutikserbjudandenPanel extends HTMLElement {
   constructor() {
     super();
@@ -104,7 +117,9 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     if (data.version === this._version) return;
     this._version = data.version;
     try {
-      this._alla = await this._hass.callWS({ type: `${DOMAN}/erbjudanden` });
+      const svar = await this._hass.callWS({ type: `${DOMAN}/erbjudanden` });
+      this._alla = svar.erbjudanden;
+      this._stamregler = svar.stamregler;
     } catch (e) {
       this._version = null;
       this._antal.textContent = `Kunde inte läsa erbjudandena: ${e.message}`;
@@ -197,7 +212,9 @@ class MatbutikserbjudandenPanel extends HTMLElement {
   _visa_sok() {
     const ord = this._q.value.toLowerCase().split(/\s+/).filter(Boolean);
     const k = this._sortera.value;
-    const L = this._alla.filter((r) => ord.every((o) => r.sok.includes(o) || r.sok_kategori.includes(` ${o}`)) &&
+    const stammar = ord.map((o) => `${stam(o, this._stamregler)} `);
+    const L = this._alla.filter((r) => ord.every((o, i) => r.sok.includes(o) || r.sok_kategori.includes(` ${o}`) ||
+        (stammar[i].length > 3 && r.sok_stam.includes(stammar[i]))) &&
       (!this._butik.value || r.butik === this._butik.value) && !(this._dolj.checked && r.medlem));
     L.sort((x, y) => k === "namn" ? x.namn.localeCompare(y.namn, "sv")
       : (x[k] == null) - (y[k] == null) ||

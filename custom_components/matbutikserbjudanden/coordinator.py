@@ -259,7 +259,8 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
 
     def alla(self) -> list[dict]:
         """Alla aktuella erbjudanden, med söktext för panelen."""
-        return [{**p["erbjudande"], "sok": p["sok"], "sok_kategori": p["sok_kategori"]} for p in self._aktuella()]
+        return [{**p["erbjudande"], **{k: p[k] for k in ("sok", "sok_kategori", "sok_stam")}}
+                for p in self._aktuella()]
 
     def sok(self, **villkor) -> list[dict]:
         return matchning.sok(self._aktuella(), **villkor)

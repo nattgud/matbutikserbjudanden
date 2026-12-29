@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from datetime import date
+from functools import lru_cache
 import re
+
+from .varutyper import ALIAS, VARUTYPER
 
 # Hur säker en träff är. Lägre är bättre.
 EXAKT = 0      # "kaffe" -> "Kaffe"
-SAMMANSATT = 1  # "kaffe" -> "Bryggkaffe" (svenska ord har huvudordet sist)
+SAMMANSATT = 1  # "kaffe" -> "Bryggkaffe", eller rätt varutyp: "bröd" -> "Levain"
 MOJLIG = 2     # "kyckling" -> "Kycklingfilé", men också "kaffe" -> "Kaffefilter"
 
 _MANGD = re.compile(
@@ -18,10 +21,20 @@ _STOPPORD = {"och", "eller", "med", "utan", "till", "av", "på", "för", "en", "
              "ca", "gärna", "st", "kg", "g", "l", "dl", "paket", "burk", "burkar", "påse", "påsar",
              "flaska", "flaskor", "förp", "valfri", "valfritt", "extra"}
 
-# Ord som ser böjda ut men inte är det.
-_OBOJLIGA = {"socker", "peppar", "vatten", "papper", "ingefär", "choklad"}
-_SPECIAL = {"rötterna": "rot", "rötter": "rot", "nötterna": "nöt", "nötter": "nöt"}
-_ANDELSER = ("arna", "orna", "erna", "ar", "or", "er", "en", "et", "na", "n", "a", "e", "o")
+# Grundformer som ser böjda ut men inte är det. Gäller även sist i sammansättningar.
+_OBOJLIGA = ("socker", "peppar", "vatten", "papper", "ingefär", "choklad", "file", "smör",
+             "banan", "mangostan", "tulpan", "lakan", "timjan", "mejram", "marsipan", "parmesan", "ketchup")
+# Oregelbundna böjningar, som slutled: "morötter" -> "morot".
+_SPECIAL = {
+    "rötterna": "rot", "rötter": "rot", "nötterna": "nöt", "nötter": "nöt",
+    "mandlarna": "mandel", "mandlar": "mandel", "nudlarna": "nudel", "nudlar": "nudel",
+    "dadlarna": "dadel", "dadlar": "dadel", "burgarna": "burgar", "muffins": "muffin", "bagels": "bagel",
+    "burgers": "burg", "avokados": "avokad", "kiwis": "kiwi", "limes": "lim", "mangos": "mang", "bars": "bar",
+    "eln": "el", "fritt": "fri", "fria": "fri", "vitt": "vit", "rött": "röd", "iskt": "isk", "färskt": "färsk",
+    "rostat": "rostad",
+}
+_KORTA = {"ölen": "öl", "ölet": "öl", "teet": "te", "teer": "te"}
+_ANDELSER = ("arna", "orna", "erna", "ena", "an", "ar", "or", "er", "en", "et", "na", "a", "e", "o")
 
 # Ord som råkar sluta likadant men är en annan vara.
 _UNDANTAG = {
@@ -34,24 +47,34 @@ _UNDANTAG = {
     "fil": ("gräddfil",),
     "nöt": ("kokosnöt", "muskotnöt"),
     "ägg": ("lägg",),
+    "ärt": ("stjärt", "hjärt"),
+    "past": ("tandpast",),
+    "godis": ("kattgodis", "hundgodis"),
+    "rostbiff": ("lammrostbiff",),
+    "ryggbiff": ("älgryggbiff",),
     "läsk": ("fläsk",),
+    "kak": ("pannkak", "majskak", "riskak", "kladdkak"),
+    "col": ("ruccol", "rucol"),
 }
-# "Tortillachips Ost" är inte ost. Sådana varor blir bara möjliga träffar.
-_SMAKSATT = ("chips", "snack", "olw", "estrella")
-_SYNONYMER = {
-    "köttfärs": ("nötfärs", "blandfärs"),
-    "toapapper": ("toalettpapper",),
-    "hushållspapper": ("hushållsrullar", "kökspapper"),
-    "ketchup": ("tomatketchup",),
-}
+# Det som följer är tillbehör eller förpackning: "Paj med ost", "Tonfisk i vatten".
+_TILLBEHOR = re.compile(r"\b(?:med|i|utan|från|av)\b")
+# Delar av beskrivningen som inte säger vad varan är: "Gäller ej Sanguinello".
+_EJ_BESKRIVNING = re.compile(r"\b(?:gäller ej|ej|inte|passar|perfekt|servera|till|utan|max|spara)\b[^.•|]*")
+_ACCENTER = str.maketrans("éèêëáàâíìóòôúùñç", "eeeeaaaiiooouunc")
 
 
+@lru_cache(maxsize=16384)
 def stam(ord_: str) -> str:
-    """Grov ordstam så att 'tomat' och 'tomater' blir samma sak."""
-    for plural, singular in _SPECIAL.items():
-        if ord_.endswith(plural):
-            return ord_.removesuffix(plural) + singular
-    if ord_.endswith(tuple(_OBOJLIGA)):
+    """Grov ordstam så att 'tomat', 'tomater' och 'tomaterna' blir samma sak.
+
+    Panelen har samma funktion i JavaScript och får reglerna härifrån, se STAMREGLER.
+    """
+    if ord_ in _KORTA:
+        return _KORTA[ord_]
+    for bojd, grund in _SPECIAL.items():
+        if ord_.endswith(bojd):
+            return ord_.removesuffix(bojd) + grund
+    if ord_.endswith(_OBOJLIGA):
         return ord_
     for andelse in _ANDELSER:
         if ord_.endswith(andelse) and len(ord_) - len(andelse) >= 3:
@@ -59,8 +82,11 @@ def stam(ord_: str) -> str:
     return ord_
 
 
+STAMREGLER = {"korta": _KORTA, "special": _SPECIAL, "obojliga": _OBOJLIGA, "andelser": _ANDELSER}
+
+
 def _ord(text: str | None) -> list[str]:
-    return re.findall(r"[^\W\d_]+", (text or "").casefold())
+    return re.findall(r"[^\W\d_]+", (text or "").casefold().translate(_ACCENTER))
 
 
 def sokord(rad: str) -> list[str]:
@@ -69,59 +95,176 @@ def sokord(rad: str) -> list[str]:
     return [o for o in _ord(text) if o not in _STOPPORD and len(o) > 1]
 
 
+# ---------- Varutyper ----------
+
+def _slutar_pa(st: str, s: str) -> bool:
+    """Om s är huvudordet i sammansättningen st."""
+    return len(st) - len(s) >= 3 and st.endswith(s) and not st.endswith(_UNDANTAG.get(s, ()))
+
+
+def _bygg_typregister():
+    hela, slut, borjan, uttryck, kategorier, utlosare = {}, {}, {}, {}, {}, {}
+    for namn, typ in VARUTYPER.items():
+        for o in typ.ord.split():
+            if o.endswith("*"):
+                borjan.setdefault(o[:-1], set()).add(namn)
+                continue
+            s = stam(_ord(o)[0])
+            hela.setdefault(s, set()).add(namn)
+            if not o.startswith("=") and len(s) >= 3:
+                slut.setdefault(s, set()).add(namn)
+        for m in filter(None, typ.marken.split(",")):
+            uttryck[m.translate(_ACCENTER)] = namn
+        for k in typ.kategorier:
+            kategorier[k.casefold()] = namn
+        for o in (namn, *typ.alias.split()):
+            if " " not in o:
+                utlosare[stam(_ord(o)[0])] = namn
+    monster = re.compile(r"(?<!\w)(?:" + "|".join(
+        re.escape(m) for m in sorted(uttryck, key=len, reverse=True)) + r")(?!\w)")
+    return hela, slut, borjan, uttryck, monster, kategorier, utlosare
+
+
+@lru_cache(maxsize=8192)
+def _ordets_typer(helt: str) -> frozenset[str]:
+    st = stam(helt)
+    ut = set(_HELA.get(st, ()))
+    if not ut:
+        # Längsta slutledet avgör: "salladslök" är salladslök, inte bara lök.
+        for i in range(3, len(st) - 2):
+            if st[i:] in _SLUT and _slutar_pa(st, st[i:]):
+                ut |= _SLUT[st[i:]]
+                break
+    if not ut:
+        for start, typer in _BORJAN.items():
+            if helt.startswith(start):
+                ut |= typer
+    return frozenset(ut)
+
+
+def _uttryckens_typer(text: str) -> set[str]:
+    return {_UTTRYCK[m] for m in _MONSTER.findall(text.casefold().translate(_ACCENTER))}
+
+
+def _med_overordnade(typer) -> frozenset[str]:
+    ut = set()
+    for t in typer:
+        while t and t not in ut:
+            ut.add(t)
+            t = VARUTYPER[t].del_av
+    return frozenset(ut)
+
+
+def _varans_typer(erbjudande: dict, huvudord: list[str]) -> frozenset[str]:
+    """Vad varan är, till skillnad från vad den smakar eller innehåller."""
+    typer = _uttryckens_typer(f"{erbjudande['namn']} | {erbjudande['marke'] or ''}")
+    for o in huvudord:
+        typer |= _ordets_typer(o)
+    tyngst = max((VARUTYPER[t].vikt for t in typer), default=0)
+    typer = {t for t in typer if VARUTYPER[t].vikt == tyngst}
+    if tyngst < 2 and (k := _KATEGORIER.get((erbjudande["kategori"] or "").casefold())):
+        typer = {k}
+    return _med_overordnade(typer)
+
+
 def indexera(erbjudande: dict) -> dict:
     """Förbereder ett erbjudande för sökning och matchning."""
     par = lambda *falt: [(o, stam(o)) for f in falt for o in _ord(erbjudande[f])]
+    huvuddel = _TILLBEHOR.split(erbjudande["namn"].casefold(), maxsplit=1)[0]
+    huvudord = _ord(huvuddel) or _ord(erbjudande["namn"])
+    typer = _varans_typer(erbjudande, huvudord)
+    sokstam = {stam(o) for f in ("namn", "marke", "villkor") for o in _ord(erbjudande[f])}
+    sokstam |= {s for s, typ in _UTLOSARE.items() if typ in typer}
     return {
         "erbjudande": erbjudande,
+        "typer": typer,
+        "huvudord": set(huvudord),
         "sok": " ".join(str(erbjudande[f] or "") for f in
                         ("namn", "marke", "storlek", "villkor")).casefold(),
         # Kategorier söks bara från ordets början: "Skafferi" innehåller "kaffe".
         "sok_kategori": "".join(f" {o}" for o in _ord(erbjudande["kategori"])),
+        "sok_stam": " ".join(sorted(sokstam)) + " ",
         "namn": par("namn"),
         "ovrigt": par("marke", "storlek"),
         "kategori": par("kategori"),
+        "beskrivning": [(o, stam(o)) for o in
+                        _ord(_EJ_BESKRIVNING.sub(" ", (erbjudande["villkor"] or "").casefold()))],
     }
 
 
 def _betyg(sokt: str, ord_: list[tuple[str, str]]) -> int | None:
     """Hur väl ett sökt ord passar det bästa av orden."""
     s = stam(sokt)
-    undantag = _UNDANTAG.get(s, ())
     bast = None
     for helt, st in ord_:
         if helt == sokt or st == s:
             return EXAKT
         if len(s) < 3:  # "te" och "öl" finns inuti för många andra ord
             continue
-        if st.endswith(s) and len(st) - len(s) >= 3:
-            if not st.endswith(undantag):
-                bast = SAMMANSATT
+        if _slutar_pa(st, s):
+            bast = SAMMANSATT
         elif bast is None and helt.startswith(s) and len(s) >= 4:
             bast = MOJLIG
     return bast
 
 
-def _passar(sokt: list[str], post: dict) -> int | None:
-    """Alla ord måste finnas, och minst ett av dem i varans namn eller kategori."""
-    samst, i_namnet = EXAKT, False
+def _tolka_rad(rad: str) -> tuple[list[str], frozenset[str], dict[str, str]]:
+    """Sökord, radens varutyper och vilka ord som är namnet på en hel varutyp."""
+    sokt = [o.translate(_ACCENTER) for o in sokord(rad)]
+    typer = _uttryckens_typer(rad)
     for o in sokt:
-        betyg = min((b for alt in (o, *_SYNONYMER.get(o, ()))
-                     if (b := _betyg(alt, post["namn"])) is not None), default=None)
+        typer |= _ordets_typer(o)
+    hela_typer = {o: _UTLOSARE[stam(o)] for o in sokt if stam(o) in _UTLOSARE}
+    return sokt, _med_overordnade(typer | set(hela_typer.values())), hela_typer
+
+
+def _varianter(rad: str) -> list[str]:
+    """Raden själv och samma rad med andra namn på varan: "rostat bröd" -> "toast"."""
+    text = " ".join(_MANGD.sub(" ", rad.casefold()).split())
+    ut = [rad]
+    for grupp in ALIAS:
+        # Längsta namnet först, så att "coca cola" byts ut i sin helhet.
+        for namn in sorted(grupp, key=len, reverse=True):
+            monster = rf"(?<!\w){re.escape(namn)}(?!\w)"
+            if re.search(monster, text):
+                ut += [re.sub(monster, annat, text) for annat in grupp if annat != namn]
+                break
+    return ut
+
+
+def _passar(sokt: list[str], typer: frozenset[str], hela_typer: dict[str, str], post: dict) -> int | None:
+    """Alla ord måste passa varan, och varan måste vara av rätt typ för att räknas som säker."""
+    samst, i_namnet, i_market, i_beskrivning = EXAKT, False, False, False
+    for o in sokt:
+        betyg = _betyg(o, post["namn"])
         if betyg is not None:
             i_namnet = True
-        elif (betyg := _betyg(o, post["ovrigt"])) is None or betyg == MOJLIG:
-            if _betyg(o, post["kategori"]) is None:
-                return None
-            betyg = MOJLIG
-            i_namnet = True
+            if not any(_betyg(o, [(h, stam(h))]) is not None for h in post["huvudord"]):
+                betyg = MOJLIG  # nämns bara som tillbehör
+        if hela_typer.get(o) in post["typer"]:
+            # Alla varor av typen är lika bra träffar, så att priset avgör ordningen.
+            betyg, i_namnet = SAMMANSATT, True
+        elif betyg is None:
+            betyg = _betyg(o, post["ovrigt"])
+            if betyg is None or betyg == MOJLIG:
+                ratt_typ = not typer.isdisjoint(post["typer"])
+                if _betyg(o, post["beskrivning"]) in (EXAKT, SAMMANSATT):
+                    # "laktosfri grillost" -> "Grillost", beskriven som "Original, laktosfri"
+                    i_beskrivning = True
+                    betyg = SAMMANSATT if ratt_typ or len(sokt) > 1 else MOJLIG
+                elif _betyg(o, post["kategori"]) is not None and (ratt_typ or not (typer and post["typer"])):
+                    betyg, i_namnet = MOJLIG, True
+                else:
+                    return None
+            else:
+                i_market = True
         samst = max(samst, betyg)
-    if samst < MOJLIG and not any(m in stam(o) for m in (*_SMAKSATT, "nöt") for o in sokt):
-        vara = " ".join(o for falt in ("namn", "ovrigt", "kategori") for o, _ in post[falt])
-        if any(m in vara for m in _SMAKSATT):
-            return MOJLIG
+    if not i_namnet and i_beskrivning:  # räcker bara om varan är av rätt typ: "fanta" -> "Läsk"
+        return None if typer.isdisjoint(post["typer"]) else SAMMANSATT
     if not i_namnet:  # bara märket stämmer, t.ex. raden "Zoégas"
-        samst = max(samst, SAMMANSATT)
+        return max(samst, SAMMANSATT)
+    if typer and post["typer"] and not typer & post["typer"] and not i_market:
+        return MOJLIG  # "vitlök" -> "Vitlök & Örter" från Philadelphia
     return samst
 
 
@@ -163,11 +306,12 @@ def matcha(rader: list[str], index: list[dict]) -> list[dict]:
     """Matchar inköpslistans rader. Bäst träff först, sedan lägst jämförpris."""
     ut = []
     for rad in rader:
-        sokt = sokord(rad)
+        varianter = [v for v in map(_tolka_rad, _varianter(rad)) if v[0]]
         traffar = []
-        for post in index if sokt else ():
-            if (betyg := _passar(sokt, post)) is not None:
-                traffar.append((betyg, post["erbjudande"]))
+        for post in index:
+            betyg = [b for v in varianter if (b := _passar(*v, post)) is not None]
+            if betyg:
+                traffar.append((min(betyg), post["erbjudande"]))
         traffar.sort(key=lambda t: (t[0], _jfr_nyckel(t[1])))
         ut.append({
             "rad": rad,
@@ -179,14 +323,18 @@ def matcha(rader: list[str], index: list[dict]) -> list[dict]:
 
 def sok(index: list[dict], text: str = "", butik: str | None = None,
         max_pris: float | None = None, medlem: bool = True, sortera: str = "jfr") -> list[dict]:
-    """Fritextsökning. Alla ord måste finnas någonstans i erbjudandet."""
-    ord_ = text.casefold().split()
+    """Fritextsökning. Alla ord måste finnas i erbjudandet, i någon böjning, eller vara varans typ."""
+    ord_ = [(o, stam(o.translate(_ACCENTER)) + " ") for o in text.casefold().split()]
     ut = [
         p["erbjudande"] for p in index
-        if all(o in p["sok"] or f" {o}" in p["sok_kategori"] for o in ord_)
+        if all(o in p["sok"] or f" {o}" in p["sok_kategori"] or (len(s) > 3 and s in p["sok_stam"])
+               for o, s in ord_)
         and (not butik or butik.casefold() in p["erbjudande"]["butik"].casefold())
         and (max_pris is None or (p["erbjudande"]["styckpris"] is not None
                                   and p["erbjudande"]["styckpris"] <= max_pris))
         and (medlem or not p["erbjudande"]["medlem"])
     ]
     return sorted(ut, key=SORTERING[sortera])
+
+
+_HELA, _SLUT, _BORJAN, _UTTRYCK, _MONSTER, _KATEGORIER, _UTLOSARE = _bygg_typregister()

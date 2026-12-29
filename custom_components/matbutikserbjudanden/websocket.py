@@ -8,6 +8,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
+from . import matchning
 from .const import DOMAIN
 from .coordinator import SIGNAL_UPPDATERAD, Erbjudanden
 
@@ -43,7 +44,8 @@ def ws_prenumerera(hass, connection, msg) -> None:
 @callback
 def ws_erbjudanden(hass, connection, msg) -> None:
     k = _koordinator(hass)
-    connection.send_result(msg["id"], k.alla() if k else [])
+    connection.send_result(msg["id"], {"erbjudanden": k.alla() if k else [],
+                                       "stamregler": matchning.STAMREGLER})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/hamta"})

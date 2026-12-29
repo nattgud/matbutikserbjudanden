@@ -3,11 +3,14 @@ from datetime import date
 import json
 from pathlib import Path
 import sys
+import types
 import unittest
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "custom_components" / "matbutikserbjudanden"))
-import butiker  # noqa: E402
-import matchning  # noqa: E402
+# Laddas som ett eget paket, så att testerna går att köra utan Home Assistant.
+paket = types.ModuleType("mbe")
+paket.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "matbutikserbjudanden")]
+sys.modules["mbe"] = paket
+from mbe import butiker, matchning  # noqa: E402
 
 
 def index(*namn, **k):
@@ -19,7 +22,29 @@ def traff(rad, namn):
     return "ja" if r["traffar"] else "kanske" if r["mojliga"] else "nej"
 
 
+FORMER = """morot morötter moroten morötterna|jordnöt jordnötter|tomat tomater tomaten tomaterna
+äpple äpplen äpplet äpplena|päron päronet päronen|apelsin apelsiner apelsinen|citron citroner citronen citronerna
+banan bananer bananen|klementin klementiner|melon meloner melonen|lime limes limen|mango mangor mangos
+kiwi kiwis|avokado avokador avokados|gurka gurkor gurkan gurkorna|paprika paprikor|lök lökar löken lökarna
+rödbeta rödbetor|böna bönor bönorna|ärta ärtor ärtorna|champinjon champinjoner|jordgubbe jordgubbar jordgubb
+hallon hallonen|blåbär blåbären|räka räkor räkorna|mussla musslor|korv korvar korven|köttbulle köttbullar
+hamburgare hamburgaren hamburgarna|ägg ägget äggen|ost ostar osten ostarna|yoghurt yoghurten|mjölk mjölken
+limpa limpor limpan|fralla frallor|baguette baguetter|bulle bullar|kaka kakor kakan|muffin muffins|bagel bagels
+kex kexen|semla semlor|tårta tårtor|pizza pizzor|soppa soppor|sås såser såsen|nudel nudlar|mandel mandlar
+dadel dadlar|krydda kryddor|buljong buljonger|juice juicer|öl ölen|läsk läsken|glass glassar|servett servetter
+blöja blöjor|batteri batterier|tandborste tandborstar|tablett tabletter|kapsel kapseln|tulpan tulpaner tulpanen
+filé filéer|sallad sallader salladen|fisk fiskar fisken|potatis potatisar potatisen"""
+
+
 class Matchning(unittest.TestCase):
+    def test_singular_och_plural(self):
+        for grupp in FORMER.replace("\n", "|").split("|"):
+            for rad in grupp.split():
+                for namn in grupp.split():
+                    self.assertEqual(traff(rad, namn.capitalize()), "ja", (rad, namn))
+
+
+class Traffar(unittest.TestCase):
     def test_sokord(self):
         for rad, vantat in {"2 l mjölk (laktosfri)": ["mjölk", "laktosfri"], "Tomater x3": ["tomater"],
                             "500g köttfärs": ["köttfärs"], "1,5 kg potatis": ["potatis"], "3": [],
@@ -30,7 +55,7 @@ class Matchning(unittest.TestCase):
         for rad, namn, vantat in [
             ("kaffe", "Bryggkaffe", "ja"), ("kaffe", "Kaffefilter", "kanske"),
             ("tomat", "Tomater", "ja"), ("morot", "Morötter", "ja"), ("gurkor", "Gurka", "ja"),
-            ("kyckling", "Kycklingfilé", "kanske"), ("nötter", "Jordnötter", "ja"),
+            ("kyckling", "Kycklingfilé", "ja"), ("kyckling", "Kycklingfond", "kanske"), ("nötter", "Jordnötter", "ja"),
             ("ost", "Mellanrost", "nej"), ("ägg", "Skoinlägg", "nej"), ("läsk", "Sidfläsk", "nej"),
             ("öl", "Vetemjöl", "nej"), ("lök", "Vitlök", "nej"), ("lök", "Rödlök", "ja"),
             ("ost", "Tortillachips Ost", "kanske"), ("chips", "Tortillachips Ost", "ja"),
@@ -38,6 +63,32 @@ class Matchning(unittest.TestCase):
             ("laktosfri mjölk", "Mjölk", "nej"), ("köttfärs", "Nötfärs", "ja"),
         ]:
             self.assertEqual(traff(rad, namn), vantat, (rad, namn))
+
+    def test_varutyper(self):
+        for rad, vara, vantat in [
+            ("bröd", dict(namn="Levain"), "ja"), ("bröd", dict(namn="Skogaholmslimpa"), "ja"),
+            ("bröd", dict(namn="Brödrost"), "kanske"), ("bröd", dict(namn="Kex", kategori="Bröd, kex & bageri"), "nej"),
+            ("limpa", dict(namn="Levain"), "nej"), ("rostat bröd", dict(namn="Roast´n Toast"), "ja"),
+            ("ost", dict(namn="Brie"), "ja"), ("frukt", dict(namn="Apelsiner"), "ja"),
+            ("apelsin", dict(namn="Apelsiner"), "ja"), ("apelsin", dict(namn="Apelsin", marke="Zingo"), "kanske"),
+            ("vitlök", dict(namn="Vitlök & Örter", marke="Philadelphia"), "kanske"),
+            ("jordgubbar", dict(namn="Yoghurt jordgubb"), "kanske"), ("pasta", dict(namn="Eyeliners, kajalpennor"), "nej"),
+            ("grönsaker", dict(namn="Kräftstjärtar i lake"), "nej"), ("kött", dict(namn="Entrecôte"), "ja"),
+            ("ost", dict(namn="Paj med ost"), "kanske"), ("fil", dict(namn="Kalkonbröstfilé"), "nej"),
+            ("fil", dict(namn="Filmjölk"), "ja"), ("glutenfritt bröd", dict(namn="Levain"), "nej"), ("vindruvor", dict(namn="Röda druvor"), "ja"),
+        ]:
+            r = matchning.matcha([rad], [matchning.indexera(butiker.rad(butik="T", **vara))])[0]
+            self.assertEqual("ja" if r["traffar"] else "kanske" if r["mojliga"] else "nej", vantat, (rad, vara))
+
+    def test_beskrivning(self):
+        for rad, namn, villkor, vantat in [
+            ("laktosfri grillost", "Grillost", "Original, laktosfri", "ja"),
+            ("fanta", "Läsk", "Coca-Cola, Fanta", "ja"),
+            ("fanta", "Läsk", "Gäller ej Fanta", "nej"), ("bröd", "Ost", "Passar till bröd", "nej"),
+            ("batterier", "Köksvåg", "Batterier ingår", "nej"),
+        ]:
+            r = matchning.matcha([rad], index(namn, villkor=villkor))[0]
+            self.assertEqual("ja" if r["traffar"] else "kanske" if r["mojliga"] else "nej", vantat, (rad, villkor))
 
     def test_ordning_och_utgangna(self):
         ix = [matchning.indexera(butiker.rad(namn="Kaffe", butik=b, jfr=j, jfr_enhet="kg", fran=f, till=t))
@@ -54,6 +105,11 @@ class Sokning(unittest.TestCase):
         ix = index("Tomatketchup", kategori="Skafferivaror") + index("Zoégas", kategori="Kaffe, te")
         self.assertEqual([e["namn"] for e in matchning.sok(ix, "kaffe")], ["Zoégas"])
         self.assertEqual([e["namn"] for e in matchning.sok(ix, "skafferi")], ["Tomatketchup"])
+
+    def test_typ_och_bojning(self):
+        for text, namn in [("bröd", "Levain"), ("morötter", "Morot"), ("morot", "Morötter"),
+                           ("äpplen", "Äpple"), ("tomater", "Körsbärstomat")]:
+            self.assertEqual([e["namn"] for e in matchning.sok(index(namn, "Mjölk"), text)], [namn], text)
 
 
 class Oob(unittest.TestCase):
