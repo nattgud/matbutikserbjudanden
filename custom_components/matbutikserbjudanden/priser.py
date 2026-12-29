@@ -19,15 +19,13 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import butiker, coop, matchning, sortiment, vanor
+from . import butiker, coop, matchning, sortiment, takt, vanor
 from .const import DOMAIN, HAMTA_TIMME
 
 _LOGGER = logging.getLogger(__name__)
 
 SAMLA = 4  # sekunder att vänta in fler nya rader innan hämtningen börjar
 MELLAN_KATEGORIER = 0.5  # sekunder, utöver pausen före varje anrop
-# Högst så många anrop på så många sekunder. ICA säger ifrån efter ungefär sex på några minuter.
-TAKT = {"ica": (4, 600)}
 SPARA_EFTER = 30
 TRAD_LIVSLANGD = timedelta(days=30)
 GLOM_EFTER = timedelta(weeks=5)
@@ -88,7 +86,10 @@ class Priser:
         # Butiker på samma webbplats hämtas en i taget.
         self._las = {k.kedja: asyncio.Lock() for k in self.kallor}
         self._anrop: dict[str, list[float]] = {}  # kedja -> tiderna för de senaste anropen
+        self._takter: dict[str, dict] = {}  # kedja -> inlärd takt, se takt.py
+        self._minut = 5 + crc32(entry.entry_id.encode()) % 50  # då timkontrollen går
         self._avbryt_start: CALLBACK_TYPE | None = None
+        self._avbryt_forsok: CALLBACK_TYPE | None = None
 
     async def async_starta(self) -> None:
         sparat = await self._lager.async_load() or {}
@@ -97,6 +98,7 @@ class Priser:
         self._fel = sparat.get("fel", {})
         # Sparas, så att gränsen gäller även efter en omstart.
         self._anrop = sparat.get("anrop", {})
+        self._takter = sparat.get("takter", {})
         egna = {k.nyckel for k in self.kallor}
         grans = dt_util.utcnow() - GLOM_EFTER
         self._kategorier = {
@@ -107,8 +109,10 @@ class Priser:
         # Tittar efter varje timme men hämtar bara det som är gammalt. Minuten skiljer sig
         # mellan installationer, så att inte alla frågar butikerna samtidigt.
         self._entry.async_on_unload(async_track_time_change(
-            self._hass, self._vid_timme, minute=5 + crc32(self._entry.entry_id.encode()) % 50, second=0))
+            self._hass, self._vid_timme, minute=self._minut, second=0))
         self._entry.async_on_unload(self._stoppa_start)
+        self._entry.async_on_unload(self._stoppa_forsok)
+        self._boka_forsok()
         # Fördröjd sparning går annars förlorad när integrationen laddas om.
         self._entry.async_on_unload(self._spara_nu)
 
@@ -140,6 +144,30 @@ class Priser:
             self._borja()
 
         self._avbryt_start = async_call_later(self._hass, SAMLA, _nu)
+
+    @callback
+    def _boka_forsok(self) -> None:
+        """Försöker igen så snart väntetiden efter ett fel är slut."""
+        self._stoppa_forsok()
+        nu = dt_util.utcnow()
+        tider = [t for f in self._fel.values() if (t := datetime.fromisoformat(f["igen"])) > nu]
+        if not tider:
+            return
+
+        @callback
+        def _nu(_tid: datetime) -> None:
+            self._avbryt_forsok = None
+            self._boka_forsok()
+            self._borja()
+
+        self._avbryt_forsok = async_call_later(
+            self._hass, (min(tider) - nu).total_seconds() + 1, _nu)
+
+    @callback
+    def _stoppa_forsok(self) -> None:
+        if self._avbryt_forsok:
+            self._avbryt_forsok()
+            self._avbryt_forsok = None
 
     @callback
     def _stoppa_start(self) -> None:
@@ -191,6 +219,8 @@ class Priser:
             while self._saknas(kalla):
                 try:
                     async with self._las[kalla.kedja]:
+                        if not self._saknas(kalla):
+                            break  # kedjan sa ifrån medan vi väntade på den andra butiken
                         await self._async_vanta_pa_tur(kalla.kedja)
                         # Listan eller butikens svar kan ha ändrats medan vi väntade på tur.
                         if not (saknas := self._saknas(kalla)):
@@ -218,14 +248,12 @@ class Priser:
 
     async def _async_vanta_pa_tur(self, kedja: str) -> None:
         """Håller antalet anrop under kedjans gräns."""
-        if kedja not in TAKT:
-            return
-        antal, period = TAKT[kedja]
+        period = takt.period(self._takter, kedja)
         tider = self._anrop.setdefault(kedja, [])
-        if len(tider) >= antal:
-            await asyncio.sleep(max(0, min(period, tider[-antal] + period - time())))
+        if period and len(tider) >= takt.ANTAL:
+            await asyncio.sleep(max(0, min(period, tider[-takt.ANTAL] + period - time())))
         tider.append(time())
-        del tider[:-antal]
+        del tider[:-takt.ANTAL]
         self._spara_snart()
 
     @callback
@@ -235,11 +263,14 @@ class Priser:
         _LOGGER.warning("Kunde inte hämta priser från %s: %s", kalla.butik, text)
         nu = dt_util.utcnow()
         avvisad = isinstance(fel, butiker.Avvisad)
+        if avvisad:
+            takt.avvisat(self._takter, kalla.kedja, nu)
         # Säger webbplatsen ifrån gäller det alla kedjans butiker.
         for k in self.kallor:
             if k is kalla or (avvisad and k.kedja == kalla.kedja):
                 self._fel[k.nyckel] = {
                     "text": text, "antal": antal, "igen": vanor.nasta_forsok(antal, nu)}
+        self._boka_forsok()
         self._spara_snart()
 
     async def _async_hamta(self, kalla: Kalla, kat) -> list[dict]:
@@ -269,6 +300,7 @@ class Priser:
                     raise
 
         varor = await self._hass.async_add_executor_job(_hamta)
+        takt.godkant(self._takter, kalla.kedja, dt_util.utcnow())
         if not varor and kalla.kedja == "ica":
             self._trad.pop(kalla.nyckel, None)
         return varor
@@ -284,13 +316,16 @@ class Priser:
             with sortiment.ny_session(kalla.kedja) as s:
                 return sortiment.hamta_ica_trad(s, kalla.id)
 
-        self._trad[kalla.nyckel] = {
-            "id": await self._hass.async_add_executor_job(_hamta), "hamtad": dt_util.utcnow().isoformat()}
+        id_ = await self._hass.async_add_executor_job(_hamta)
+        nu = dt_util.utcnow()
+        takt.godkant(self._takter, kalla.kedja, nu)
+        self._trad[kalla.nyckel] = {"id": id_, "hamtad": nu.isoformat()}
 
     # ---------- Sparning ----------
 
     def _data(self) -> dict:
         return {"trad": self._trad, "vanor": self._vanor, "fel": self._fel, "anrop": self._anrop,
+                "takter": self._takter,
                 "kategorier": dict(self._kategorier)}
 
     @callback
@@ -323,15 +358,28 @@ class Priser:
 
     def _klart(self, kedja: str) -> str | None:
         """Ungefär när en kedja med begränsat antal anrop är färdig."""
-        if kedja not in TAKT:
+        antal, period = takt.ANTAL, takt.period(self._takter, kedja)
+        if not period:
             return None
-        antal, period = TAKT[kedja]
         kvar = sum(len(self._saknas(k)) + (k.nyckel not in self._trad)
                    for k in self.kallor if k.kedja == kedja and k.nyckel in self._arbetar)
         nu = time()
         lediga = antal - sum(1 for t in self._anrop.get(kedja, []) if t + period > nu)
         omgangar = max(0, -(-(kvar - lediga) // antal))
         return (dt_util.utcnow() + timedelta(seconds=omgangar * period)).isoformat()
+
+    def _nasta_forsok(self, kalla: Kalla) -> str | None:
+        """När nästa försök görs: när väntetiden är slut, annars vid nästa timkontroll."""
+        if not (fel := self._fel.get(kalla.nyckel)) or kalla.nyckel in self._arbetar:
+            return None
+        nu, tid = dt_util.utcnow(), datetime.fromisoformat(fel["igen"])
+        if tid <= nu:
+            tid = nu.replace(minute=self._minut, second=0, microsecond=0)
+            if tid <= nu:
+                tid += timedelta(hours=1)
+        while not butiker.far_hamtas(kalla.kedja, tid):
+            tid += timedelta(hours=1)
+        return tid.isoformat()
 
     def status(self) -> list[dict]:
         ut = []
@@ -342,6 +390,8 @@ class Priser:
                        "kvar": len(self._saknas(k)),
                        "av": len({kat for g in self._grupper() for kat in k.kategorier(g)}),
                        "klart": self._klart(k.kedja) if k.nyckel in self._arbetar else None,
+                       "takt": round(takt.period(self._takter, k.kedja) / 60) or None,
+                       "nytt_forsok": self._nasta_forsok(k),
                        "fel": self._fel.get(k.nyckel, {}).get("text")})
         return ut
 

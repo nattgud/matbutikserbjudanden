@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 VECKOR_MINNE = 8   # så länge en varugrupp kommer ihåg att den har stått på listan
 VANLIG_VECKOR = 2  # så många av de veckorna krävs för att den ska hämtas i förväg
-VANTA_EFTER_FEL = (timedelta(hours=1), timedelta(hours=6), timedelta(hours=24))
+VANTA_EFTER_FEL = (timedelta(minutes=15), timedelta(hours=1), timedelta(hours=6), timedelta(hours=24))
 
 
 def veckostart(nu: datetime, timme: int) -> datetime:

@@ -4,7 +4,6 @@ const MAX_RADER = 200;
 
 const kr = (v) => (v == null ? "" : v.toFixed(2).replace(".", ",").replace(",00", "") + " kr");
 const dag = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("sv-SE", { day: "numeric", month: "short" });
-const klockan = (iso) => new Date(iso).toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
 const tid = (iso) => new Date(iso).toLocaleString("sv-SE", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // Bygger ett element. Text sätts alltid som text, aldrig som HTML.
@@ -203,16 +202,18 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     this._knapp.textContent = d.hamtar ? "Hämtar …" : "Hämta nu";
     const fel = d.butiker.filter((b) => b.fel).map((b) =>
       el("span", { className: "fel" }, `${b.namn} kunde inte hämtas: ${b.fel}` +
-        (b.hamtad ? `. Visar erbjudanden från ${tid(b.hamtad)}.` : "")));
+        (b.hamtad ? `. Visar erbjudanden från ${tid(b.hamtad)}` : "") +
+        (d.hamtar ? "." : `. Nytt försök ${tid(b.nytt_forsok)}.`)));
     const vantar = d.butiker.filter((b) => b.vantar && !b.fel).map((b) => b.namn);
     if (vantar.length) fel.push(el("small", {}, `${vantar.join(" och ")} hämtas nästa morgon, eftersom butiken bara tar emot automatiska besök då.`));
     fel.push(...d.jamforelse.kallor.filter((k) => k.fel).map((k) =>
-      el("span", { className: "fel" }, `Ordinarie priser från ${k.namn} kunde inte hämtas: ${k.fel}. Nytt försök görs senare.`)));
+      el("span", { className: "fel" }, `Ordinarie priser från ${k.namn} kunde inte hämtas: ${k.fel}. ` +
+        (k.nytt_forsok ? `Nytt försök ${tid(k.nytt_forsok)}.` : "Försöker igen nu."))));
     // Butiker i samma kedja delar på anropen och blir klara samtidigt.
     for (const k of d.jamforelse.kallor.filter((x) => x.hamtar && x.kvar)) {
       fel.push(el("small", {}, `Hämtar ordinarie priser från ${k.namn}: ${k.av - k.kvar} av ${k.av} varugrupper klara` +
         (k.klart && new Date(k.klart) - Date.now() > 60000
-          ? `. Butiken tar bara emot några anrop åt gången, så resten kommer efter hand till omkring ${klockan(k.klart)}.` : ".")));
+          ? `. Takten är nu högst 4 anrop per ${k.takt} minuter, så resten kommer efter hand till omkring ${tid(k.klart)}.` : ".")));
     }
     const b = d.beskrivningar;
     if (b.stods === false) fel.push(el("small", {}, "Listan har inte stöd för beskrivningar, så priserna visas bara här."));

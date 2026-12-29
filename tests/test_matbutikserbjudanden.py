@@ -10,7 +10,7 @@ import unittest
 paket = types.ModuleType("mbe")
 paket.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "matbutikserbjudanden")]
 sys.modules["mbe"] = paket
-from mbe import beskrivning, butiker, matchning, sortiment, vanor  # noqa: E402
+from mbe import beskrivning, butiker, matchning, sortiment, takt, vanor  # noqa: E402
 
 
 def index(*namn, **k):
@@ -244,7 +244,32 @@ class Hamtning(unittest.TestCase):
     def test_backar_vid_fel(self):
         nu = datetime(2026, 12, 29, 12, tzinfo=UTC)
         timmar = lambda n: (datetime.fromisoformat(vanor.nasta_forsok(n, nu)) - nu) / timedelta(hours=1)
-        self.assertEqual([timmar(1), timmar(2), timmar(9)], [1, 6, 24])
+        self.assertEqual([timmar(1), timmar(2), timmar(9)], [0.25, 1, 24])
+
+    def test_takten_staller_in_sig(self):
+        nu, t = datetime(2026, 12, 29, 12, tzinfo=UTC), {}
+
+        def godkanda(antal, nar=nu, kedja="ica"):
+            for _ in range(antal):
+                takt.godkant(t, kedja, nar)
+            return takt.period(t, kedja)
+
+        takt.avvisat(t, "ica", nu)
+        self.assertEqual(takt.period(t, "ica"), 360)  # inget godkänt innan, så inget att lära
+        self.assertEqual([godkanda(19), godkanda(1)], [360, 330])
+        takt.avvisat(t, "ica", nu)
+        takt.avvisat(t, "ica", nu)  # spärren sitter i, takten sänks inte igen
+        self.assertEqual(takt.period(t, "ica"), 660)
+        self.assertEqual(godkanda(200), 495)  # inte tillbaka till den avvisade takten
+        self.assertEqual(godkanda(400, nu + timedelta(days=31)), 330)
+        for _ in range(9):
+            godkanda(1)
+            takt.avvisat(t, "ica", nu)
+        self.assertEqual(takt.period(t, "ica"), 3600)
+        # En kedja utan gräns får en först när den säger ifrån.
+        self.assertEqual(godkanda(50, kedja="citygross"), 0)
+        takt.avvisat(t, "citygross", nu)
+        self.assertEqual(takt.period(t, "citygross"), 60)
 
     def test_willys_tider(self):
         for timme, svar in ((3, False), (4, True), (8, True), (9, False)):

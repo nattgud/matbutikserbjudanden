@@ -90,6 +90,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         self._jamforelse: dict = {"rader": [], "lista": sortiment.summera([], [])}
         self._hamtar = False
         self._avbryt_nytt_forsok: CALLBACK_TYPE | None = None
+        self._nytt_forsok: datetime | None = None
         self.priser = Priser(hass, entry, self._butiker, self._webblasare, self._vid_nya_priser)
         self._rakna_om_snart = Debouncer(
             hass, _LOGGER, cooldown=1, immediate=False, function=self.async_rakna_om)
@@ -165,6 +166,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         if self._avbryt_nytt_forsok:
             self._avbryt_nytt_forsok()
             self._avbryt_nytt_forsok = None
+        self._nytt_forsok = None
 
     async def _async_hamta(self, bara: set[str] | None, forsok: int) -> None:
         self._publicera()
@@ -185,10 +187,12 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         if misslyckade and forsok < MAX_FORSOK:
             @callback
             def _forsok_igen(_nu: datetime) -> None:
-                self._avbryt_nytt_forsok = None
+                self._avbryt_nytt_forsok = self._nytt_forsok = None
                 self.async_borja_hamta(misslyckade, forsok + 1)
 
             self._avbryt_nytt_forsok = async_call_later(self.hass, NYTT_FORSOK, _forsok_igen)
+            self._nytt_forsok = dt_util.utcnow() + NYTT_FORSOK
+            self._publicera()
 
     async def _async_hamta_kedja(self, valda: list) -> set[str]:
         misslyckade = set()
@@ -320,9 +324,12 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         aktuella = self._aktuella()
         antal = Counter(p["erbjudande"]["butik"] for p in aktuella)
         status, inaktuella = [], self._inaktuella()
+        nytt_forsok = self._nytt_forsok or (
+            senaste_tillfalle(dt_util.now()) + timedelta(days=1))
         for namn, kedja, id_ in self._butiker:
             b = self._sparat.get(butiks_id(kedja, id_), {})
             status.append({"namn": namn, "hamtad": b.get("hamtad"), "fel": b.get("fel"),
+                           "nytt_forsok": nytt_forsok.isoformat() if b.get("fel") else None,
                            "antal": antal[namn],
                            "vantar": not butiker.far_hamtas(kedja, dt_util.utcnow())
                            and butiks_id(kedja, id_) in inaktuella})

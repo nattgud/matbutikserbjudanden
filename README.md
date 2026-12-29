@@ -98,10 +98,12 @@ Så hålls antalet anrop nere:
 - Varje kategori hämtas högst en gång per butik och vecka. Butikernas sökfunktioner används aldrig.
 - Varugrupper som har stått på listan minst två av de senaste åtta veckorna hämtas i förväg på
   måndagsmorgonen.
-- Butiker på samma webbplats hämtas en i taget. ICA säger ifrån vid täta besök, så dit går högst fyra
-  anrop per tio minuter. En ny vara hinner med direkt, men en lista med 30 olika varor kan ta ett par
-  timmar första gången innan alla ICA-priser är på plats. Panelen visar hur långt den har kommit.
-- Säger en butik ifrån väntar integrationen 1 timme, sedan 6 och sedan 24.
+- Butiker på samma webbplats hämtas en i taget. ICA säger ifrån vid täta besök, så dit går från
+  början högst fyra anrop per sex minuter. En ny vara hinner med direkt, men en lista med 30 olika varor kan ta ungefär
+  en och en halv timme första gången innan alla ICA-priser är på plats. Panelen visar hur långt den har kommit.
+- Säger en butik ifrån väntar integrationen 15 minuter, sedan 1, 6 och 24 timmar. Panelen visar när nästa försök görs.
+- Takten ställer in sig själv. Säger butiken ifrån halveras den, och efter 20 godkända anrop i rad ökas den
+  lite. ICA får aldrig mer än fyra anrop på fem och en halv minut, och en takt som har avvisats undviks i 30 dagar.
 
 ## Bra att veta
 
