@@ -245,9 +245,14 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
                 r["butik"] = namn
             tidigare = self._sparat.get(nyckel, {})
             gamla, nu = tidigare.get("erbjudanden", []), dt_util.utcnow().isoformat()
-            bytt = nu if vanor.har_bytt(gamla, rader) else tidigare.get("bytt") or tidigare.get("hamtad")
-            self._notera_nya(namn, vanor.antal_nya(gamla, rader))
-            rader = matchning.sla_ihop(gamla, rader, dt_util.now().date())
+            forra, idag = tidigare.get("hamtad"), dt_util.now().date()
+            # Nästa veckas erbjudanden kan ha sparats förra gången. De är nya först när de börjar gälla.
+            gallde = vanor.galler(
+                gamla, dt_util.as_local(datetime.fromisoformat(forra)).date()) if forra else []
+            galler = vanor.galler(rader, idag)
+            bytt = nu if vanor.har_bytt(gallde, galler) else tidigare.get("bytt") or forra
+            self._notera_nya(namn, vanor.antal_nya(gallde, galler))
+            rader = matchning.sla_ihop(gamla, rader, idag)
             self._sparat[nyckel] = {
                 "hamtad": nu, "bytt": bytt, "fel": None, "erbjudanden": rader}
         return misslyckade

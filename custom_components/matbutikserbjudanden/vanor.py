@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 VECKOR_MINNE = 8   # så länge en varugrupp kommer ihåg att den har stått på listan
 VANLIG_VECKOR = 2  # så många av de veckorna krävs för att den ska hämtas i förväg
@@ -19,6 +19,11 @@ def senaste_tillfalle(nu: datetime, timme: int) -> datetime:
     """Senaste gången klockan var timme (lokal tid)."""
     tid = nu.replace(hour=timme, minute=0, second=0, microsecond=0)
     return tid if tid <= nu else tid - timedelta(days=1)
+
+
+def galler(erbjudanden: list[dict], dag: date) -> list[dict]:
+    """Erbjudandena som har börjat gälla den dagen. Kommande sparas, men räknas inte som nya än."""
+    return [e for e in erbjudanden if (e.get("fran") or "") <= dag.isoformat()]
 
 
 def antal_nya(gamla: list[dict], nya: list[dict]) -> int:

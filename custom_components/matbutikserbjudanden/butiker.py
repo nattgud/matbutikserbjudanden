@@ -210,7 +210,7 @@ def tolka_citygross(varor):
 def citygross(s, id_):
     return tolka_citygross(hamta(
         s, "https://www.citygross.se/api/v1/Loop54/category/2930/products",
-        currentWeekDiscountOnly="true", discountonly="true", skip=0, store=id_,
+        discountonly="true", skip=0, store=id_,
         take=1000).json()["items"])
 
 

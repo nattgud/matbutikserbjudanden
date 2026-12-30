@@ -371,6 +371,18 @@ class Erbjudandetider(unittest.TestCase):
         self.assertFalse(vanor.har_bytt([a, b], [a, b, c]))
         self.assertTrue(vanor.har_bytt([a], [a | {"erbjudande": "9 kr"}]))
 
+    def test_nasta_vecka_sparad_i_forvag(self):
+        """Lidl lägger ut nästa vecka i förväg. På måndagen har butiken ändå bytt."""
+        nu, sen = ([{"namn": n, "erbjudande": "10 kr", "fran": f} for n in "abc"]
+                   for f in ("2026-12-28", "2027-01-04"))
+        for e in sen:
+            e["namn"] += " nästa vecka"
+        sparat, mandag = nu + sen, date(2027, 1, 4)
+        gallde = vanor.galler(sparat, date(2026, 12, 30))
+        self.assertEqual(gallde, nu)
+        self.assertTrue(vanor.har_bytt(gallde, vanor.galler(sen, mandag)))
+        self.assertEqual(vanor.antal_nya(gallde, vanor.galler(sparat, date(2026, 12, 31))), 0)
+
 
 class Notis(unittest.TestCase):
     def data(self, **k):
