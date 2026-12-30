@@ -15,6 +15,41 @@ def veckostart(nu: datetime, timme: int) -> datetime:
     return mandag if mandag <= nu else mandag - timedelta(days=7)
 
 
+def senaste_tillfalle(nu: datetime, timme: int) -> datetime:
+    """Senaste gången klockan var timme (lokal tid)."""
+    tid = nu.replace(hour=timme, minute=0, second=0, microsecond=0)
+    return tid if tid <= nu else tid - timedelta(days=1)
+
+
+def har_bytt(gamla: list[dict], nya: list[dict]) -> bool:
+    """Om butiken har lagt ut nya erbjudanden: mer än hälften fanns inte förra gången."""
+    def nyckel(e: dict) -> tuple:
+        return e["namn"], e.get("storlek"), e["erbjudande"]
+
+    fanns = {nyckel(e) for e in gamla}
+    return sum(nyckel(e) not in fanns for e in nya) * 2 > len(nya)
+
+
+def erbjudanden_gamla(sparad: dict, nu: datetime, timme: int) -> bool:
+    """Om en butiks erbjudanden behöver hämtas, högst en gång per dag.
+
+    Butikerna byter på måndagar. Har de inte bytt då prövas tisdag och onsdag också. Resten av
+    veckan hämtas bara när ett erbjudande har gått ut, för då kan ett nytt ha kommit i stället.
+    """
+    if not sparad.get("hamtad"):
+        return True
+    hamtad = datetime.fromisoformat(sparad["hamtad"])
+    tillfalle, vecka = senaste_tillfalle(nu, timme), veckostart(nu, timme)
+    if hamtad >= tillfalle:
+        return False
+    if sparad.get("fel") or hamtad < vecka:
+        return True
+    if tillfalle.weekday() < 3 and sparad.get("bytt") and datetime.fromisoformat(sparad["bytt"]) < vecka:
+        return True
+    fran, till = hamtad.astimezone(nu.tzinfo).date().isoformat(), tillfalle.date().isoformat()
+    return any(fran <= (e.get("till") or "") < till for e in sparad["erbjudanden"])
+
+
 def notera(vanor: dict[str, list[str]], grupper, nu: datetime) -> bool:
     """Minns att grupperna står på listan den här veckan. Sant om något ändrades."""
     vecka = (nu - timedelta(days=nu.weekday())).date()

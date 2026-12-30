@@ -1,5 +1,5 @@
 """Kör: python -m unittest discover tests   (kräver requests, beautifulsoup4 och på Windows tzdata)"""
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sys
@@ -326,6 +326,50 @@ class Hamtning(unittest.TestCase):
             self.assertEqual((w.kedja, i.kedja), ("willys", "ica"))
         self.assertTrue(butiker.far_hamtas("ica", datetime(2026, 12, 29, 15, tzinfo=UTC)))
 
+
+
+class Erbjudandetider(unittest.TestCase):
+    def setUp(self):
+        self.tz = timezone(timedelta(hours=1))
+
+    def dagar(self, till, bytt=True, **k):
+        """Dagarna i en vecka som butiken hämtas kl. 06:00, från måndag 28 december."""
+        s = {"hamtad": datetime(2026, 12, 21, 6, 0, 1, tzinfo=self.tz).isoformat(), "erbjudanden": []} | k
+        s["bytt"] = s["hamtad"]
+        ut = []
+        for dag in range(14):
+            nu = datetime(2026, 12, 28, 6, tzinfo=self.tz) + timedelta(days=dag)
+            if vanor.erbjudanden_gamla(s, nu, 6):
+                ut.append(dag)
+                s |= {"hamtad": (nu + timedelta(seconds=9)).isoformat(),
+                      "erbjudanden": [{"till": t} for t in till]}
+                if bytt:
+                    s["bytt"] = s["hamtad"]
+        return ut
+
+    def test_bara_nar_det_behovs(self):
+        self.assertEqual(self.dagar(["2027-01-03", "2027-01-10"]), [0, 7])
+        # Något går ut på torsdagen, så butiken hämtas på fredagen.
+        self.assertEqual(self.dagar(["2026-12-31", "2027-01-10"]), [0, 4, 7])
+        # Butiken har inte bytt än: försök till och med onsdag.
+        self.assertEqual(self.dagar(["2027-01-10"], bytt=False), [0, 1, 2, 7, 8, 9])
+        self.assertEqual(self.dagar([None]), [0, 7])
+
+    def test_start_och_fel(self):
+        nu = datetime(2026, 12, 31, 15, tzinfo=self.tz)
+        s = {"hamtad": datetime(2026, 12, 28, 5, tzinfo=UTC).isoformat(), "erbjudanden": []}
+        self.assertTrue(vanor.erbjudanden_gamla({}, nu, 6))
+        self.assertFalse(vanor.erbjudanden_gamla(s, nu, 6))  # sparat av en äldre version, utan "bytt"
+        self.assertTrue(vanor.erbjudanden_gamla(s | {"fel": "trasig"}, nu, 6))
+        self.assertTrue(vanor.erbjudanden_gamla(s, datetime(2027, 1, 5, 15, tzinfo=self.tz), 6))
+        self.assertFalse(vanor.erbjudanden_gamla(s, datetime(2027, 1, 4, 5, 59, tzinfo=self.tz), 6))
+
+    def test_har_bytt(self):
+        a, b, c = ({"namn": n, "erbjudande": "10 kr"} for n in "abc")
+        self.assertTrue(vanor.har_bytt([], [a]))
+        self.assertTrue(vanor.har_bytt([a], [a, b, c]))
+        self.assertFalse(vanor.har_bytt([a, b], [a, b, c]))
+        self.assertTrue(vanor.har_bytt([a], [a | {"erbjudande": "9 kr"}]))
 
 
 class Beskrivningar(unittest.TestCase):

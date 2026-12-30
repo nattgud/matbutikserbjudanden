@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Grocery store offers",
-        "description": "Offers are fetched every day at 06:00. Regular prices are fetched when a new kind of item is added to the shopping list, and then at most once a week.",
+        "description": "Offers are fetched on Mondays at 06:00, and on other days only when an offer has expired. Regular prices are fetched when a new kind of item is added to the shopping list, and then at most once a week.",
         "data": {
           "inkopslista": "Shopping list",
           "beskrivningar": "Show the cheapest store in the list",
@@ -27,7 +27,7 @@
     "step": {
       "init": {
         "title": "Grocery store offers",
-        "description": "Offers are fetched every day at 06:00. Regular prices are fetched when a new kind of item is added to the shopping list, and then at most once a week.",
+        "description": "Offers are fetched on Mondays at 06:00, and on other days only when an offer has expired. Regular prices are fetched when a new kind of item is added to the shopping list, and then at most once a week.",
         "data": {
           "inkopslista": "Shopping list",
           "beskrivningar": "Show the cheapest store in the list",

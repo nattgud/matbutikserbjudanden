@@ -7,8 +7,8 @@ CONF_BUTIKER = "butiker"
 CONF_WEBBLASARE = "webblasare"
 CONF_BESKRIVNINGAR = "beskrivningar"
 
-# Hämtningen körs varje dag 06:00 i Home Assistants tidszon. De flesta erbjudanden byts på
-# måndagar, men butikerna lägger ut nya även andra dagar.
+# Klockan 06:00 i Home Assistants tidszon hämtas de butiker som kan ha nya erbjudanden.
+# Vilka det är avgörs i vanor.py.
 HAMTA_TIMME = 6
 
 # (namn, kedja, butikens id eller adress). Lägg till eller ta bort rader fritt.

@@ -1,7 +1,7 @@
 # Matbutikserbjudanden för Home Assistant
 
-Visar var varorna på din inköpslista är billigast. Hämtar matbutikernas erbjudanden varje dag
-kl. 06:00 och jämför dem med ordinarie priser. Inköpslistan är en att-göra-lista som du väljer. Kräver Home Assistant 2025.8 eller senare.
+Visar var varorna på din inköpslista är billigast. Hämtar matbutikernas erbjudanden varje
+vecka och jämför dem med ordinarie priser. Inköpslistan är en att-göra-lista som du väljer. Kräver Home Assistant 2025.8 eller senare.
 
 ## Installera
 
@@ -110,6 +110,11 @@ Så hålls antalet anrop nere:
 
 ## Bra att veta
 
+- Erbjudandena hämtas på måndagar kl. 06:00. Har en butik inte bytt då görs nya försök på tisdagen och
+  onsdagen. Andra dagar hämtas en butik bara om något av dess erbjudanden gick ut dagen innan, för då
+  kan ett nytt ha kommit i stället. *Hämta nu* hämtar alltid allt.
+- Erbjudanden som bara gäller vissa dagar, eller från nästa vecka, sparas när de annonseras och visas
+  från rätt dag utan ny hämtning.
 - Kl. 06:00 gäller Home Assistants tidszon. Var servern avstängd då hämtas erbjudandena vid nästa start.
 - Erbjudanden som inte har börjat gälla döljs och dyker upp på startdagen. ICA anger inget
   startdatum, så där visas allt som ligger på butikens erbjudandesida.

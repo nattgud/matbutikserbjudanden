@@ -25,7 +25,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import beskrivning, butiker, coop, markning, matchning, sortiment
+from . import beskrivning, butiker, coop, markning, matchning, sortiment, vanor
 from .const import (
     BUTIKER,
     CONF_BESKRIVNINGAR,
@@ -57,12 +57,6 @@ def lager(hass: HomeAssistant) -> Store:
 
 def vallager(hass: HomeAssistant) -> Store:
     return Store(hass, 1, f"{DOMAIN}_val")
-
-
-def senaste_tillfalle(nu: datetime) -> datetime:
-    """Senaste klockslaget 06:00 (lokal tid) som har passerat."""
-    tid = nu.replace(hour=HAMTA_TIMME, minute=0, second=0, microsecond=0)
-    return tid if tid <= nu else tid - timedelta(days=1)
 
 
 class Erbjudanden(DataUpdateCoordinator[dict]):
@@ -122,7 +116,8 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
 
     @callback
     def _vid_schema(self, _nu: datetime) -> None:
-        self.async_borja_hamta()
+        if gamla := self._inaktuella():
+            self.async_borja_hamta(gamla)
 
     @callback
     def _vid_start(self, _hass: HomeAssistant) -> None:
@@ -140,14 +135,10 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         self._rakna_om_snart.async_schedule_call()
 
     def _inaktuella(self) -> set[str]:
-        grans = senaste_tillfalle(dt_util.now())
-        ut = set()
-        for _, kedja, id_ in self._butiker:
-            nyckel = butiks_id(kedja, id_)
-            hamtad = self._sparat.get(nyckel, {}).get("hamtad")
-            if hamtad is None or datetime.fromisoformat(hamtad) < grans:
-                ut.add(nyckel)
-        return ut
+        """Butikerna vars erbjudanden behöver hämtas nu."""
+        nu = dt_util.now()
+        return {n for _, kedja, id_ in self._butiker if vanor.erbjudanden_gamla(
+            self._sparat.get(n := butiks_id(kedja, id_), {}), nu, HAMTA_TIMME)}
 
     # ---------- Hämtning ----------
 
@@ -219,10 +210,12 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
                 continue
             for r in rader:
                 r["butik"] = namn
-            gamla = self._sparat.get(nyckel, {}).get("erbjudanden", [])
+            tidigare = self._sparat.get(nyckel, {})
+            gamla, nu = tidigare.get("erbjudanden", []), dt_util.utcnow().isoformat()
+            bytt = nu if vanor.har_bytt(gamla, rader) else tidigare.get("bytt") or tidigare.get("hamtad")
             rader = matchning.sla_ihop(gamla, rader, dt_util.now().date())
             self._sparat[nyckel] = {
-                "hamtad": dt_util.utcnow().isoformat(), "fel": None, "erbjudanden": rader}
+                "hamtad": nu, "bytt": bytt, "fel": None, "erbjudanden": rader}
         return misslyckade
 
     # ---------- Matchning och sökning ----------
@@ -331,7 +324,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         antal = Counter(p["erbjudande"]["butik"] for p in aktuella)
         status, inaktuella = [], self._inaktuella()
         nytt_forsok = self._nytt_forsok or (
-            senaste_tillfalle(dt_util.now()) + timedelta(days=1))
+            vanor.senaste_tillfalle(dt_util.now(), HAMTA_TIMME) + timedelta(days=1))
         for namn, kedja, id_ in self._butiker:
             b = self._sparat.get(butiks_id(kedja, id_), {})
             status.append({"namn": namn, "hamtad": b.get("hamtad"), "fel": b.get("fel"),
