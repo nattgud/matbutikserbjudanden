@@ -25,12 +25,13 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import beskrivning, butiker, coop, markning, matchning, sortiment, vanor
+from . import beskrivning, butiker, coop, markning, matchning, notis, notistext, sortiment, vanor
 from .const import (
     BUTIKER,
     CONF_BESKRIVNINGAR,
     CONF_BUTIKER,
     CONF_LISTA,
+    CONF_NOTIS,
     CONF_WEBBLASARE,
     DOMAIN,
     HAMTA_TIMME,
@@ -42,6 +43,7 @@ _LOGGER = logging.getLogger(__name__)
 SIGNAL_UPPDATERAD = f"{DOMAIN}_uppdaterad"
 NYTT_FORSOK = timedelta(hours=1)
 MAX_FORSOK = 3
+NOTIS_SENAST = timedelta(hours=4)  # så länge väntar notisen på priserna
 MAX_VAROR = 150  # så många varor att välja bland för en rad
 
 type ErbjudandenEntry = ConfigEntry[Erbjudanden]
@@ -69,6 +71,9 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         self.lista: str = entry.options[CONF_LISTA]
         self._skriver: bool = entry.options.get(CONF_BESKRIVNINGAR, True)
         self._skrivlas = asyncio.Lock()
+        self._notis_till: list[str] = entry.options.get(CONF_NOTIS) or []
+        self._nya: dict[str, int] = {}  # butik -> nya erbjudanden sedan förra notisen
+        self._avbryt_notis: CALLBACK_TYPE | None = None
         self._skrivfel: str | None = None
         self._vallager = vallager(hass)
         self._valda: dict[str, dict] = {}  # rad -> varan som användaren har valt
@@ -112,6 +117,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         rensa(async_track_state_report_event(self.hass, self.lista, self._vid_listandring))
         rensa(self._rakna_om_snart.async_shutdown)
         rensa(self._stoppa_nytt_forsok)
+        rensa(self._stoppa_notis)
         rensa(async_at_started(self.hass, self._vid_start))
 
     @callback
@@ -170,10 +176,6 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
             resultat = await asyncio.gather(*(self._async_hamta_kedja(b) for b in kedjor.values()))
         finally:
             self._hamtar = False
-        await self._lager.async_save(self._sparat)
-        self._bygg_index()
-        await self.async_rakna_om()
-
         misslyckade = set().union(*resultat)
         if misslyckade and forsok < MAX_FORSOK:
             @callback
@@ -183,7 +185,38 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
 
             self._avbryt_nytt_forsok = async_call_later(self.hass, NYTT_FORSOK, _forsok_igen)
             self._nytt_forsok = dt_util.utcnow() + NYTT_FORSOK
-            self._publicera()
+        await self._lager.async_save(self._sparat)
+        self._bygg_index()
+        await self.async_rakna_om()
+
+    # ---------- Notis ----------
+
+    @callback
+    def _stoppa_notis(self) -> None:
+        if self._avbryt_notis:
+            self._avbryt_notis()
+            self._avbryt_notis = None
+
+    @callback
+    def _notera_nya(self, butik: str, antal: int) -> None:
+        if not antal or not self._notis_till:
+            return
+        self._nya[butik] = self._nya.get(butik, 0) + antal
+        if not self._avbryt_notis:
+            self._avbryt_notis = async_call_later(self.hass, NOTIS_SENAST, self._skicka_notis)
+
+    @callback
+    def _notis_om_klart(self) -> None:
+        """En enda notis, när både erbjudandena och listans priser är hämtade."""
+        if self._nya and not (self._hamtar or self._nytt_forsok or self.priser.pagar()):
+            self._skicka_notis()
+
+    @callback
+    def _skicka_notis(self, _nu: datetime | None = None) -> None:
+        self._stoppa_notis()
+        text, self._nya = notistext.text(self._nya, self.data), {}
+        self.config_entry.async_create_background_task(
+            self.hass, notis.async_skicka(self.hass, self._notis_till, text), f"{DOMAIN} notis")
 
     async def _async_hamta_kedja(self, valda: list) -> set[str]:
         misslyckade = set()
@@ -213,6 +246,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
             tidigare = self._sparat.get(nyckel, {})
             gamla, nu = tidigare.get("erbjudanden", []), dt_util.utcnow().isoformat()
             bytt = nu if vanor.har_bytt(gamla, rader) else tidigare.get("bytt") or tidigare.get("hamtad")
+            self._notera_nya(namn, vanor.antal_nya(gamla, rader))
             rader = matchning.sla_ihop(gamla, rader, dt_util.now().date())
             self._sparat[nyckel] = {
                 "hamtad": nu, "bytt": bytt, "fel": None, "erbjudanden": rader}
@@ -271,6 +305,7 @@ class Erbjudanden(DataUpdateCoordinator[dict]):
         matchade, self._jamforelse = await self.hass.async_add_executor_job(_rakna)
         self.priser.notera({g for r in self._jamforelse["rader"] for g in r["grupper"]})
         self._publicera(matchade, rader is not None)
+        self._notis_om_klart()
         if rader is not None and not self._skrivlas.locked():
             # I bakgrunden, eftersom listor i molnet kan vara långsamma.
             self.config_entry.async_create_background_task(

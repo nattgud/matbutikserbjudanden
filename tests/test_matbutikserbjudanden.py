@@ -13,7 +13,7 @@ from unittest import mock
 paket = types.ModuleType("mbe")
 paket.__path__ = [str(Path(__file__).parents[1] / "custom_components" / "matbutikserbjudanden")]
 sys.modules["mbe"] = paket
-from mbe import beskrivning, butiker, matchning, sortiment, takt, vanor  # noqa: E402
+from mbe import beskrivning, butiker, matchning, notistext, sortiment, takt, vanor  # noqa: E402
 
 
 def index(*namn, **k):
@@ -370,6 +370,22 @@ class Erbjudandetider(unittest.TestCase):
         self.assertTrue(vanor.har_bytt([a], [a, b, c]))
         self.assertFalse(vanor.har_bytt([a, b], [a, b, c]))
         self.assertTrue(vanor.har_bytt([a], [a | {"erbjudande": "9 kr"}]))
+
+
+class Notis(unittest.TestCase):
+    def data(self, **k):
+        return {"rader": [], "butiker": [], "jamforelse": {"lista": {"butiker": []}, "kallor": []}} | k
+
+    def test_text(self):
+        self.assertEqual(notistext.text({"Lidl": 1}, self.data()), "1 nytt erbjudande från Lidl.")
+        self.assertEqual(notistext.text({"Lidl": 5, "Coop Vä": 7}, self.data(
+            rader=[{"traffar": [1]}, {"traffar": []}],
+            butiker=[{"namn": "ÖoB", "fel": "trasig"}, {"namn": "Lidl", "fel": None}],
+            jamforelse={"lista": {"butiker": [{"butik": "City Gross"}, {"butik": "Coop"}]},
+                        "kallor": [{"namn": "ICA Maxi", "kvar": 2}, {"namn": "City Gross", "kvar": 0}]})),
+            "12 nya erbjudanden från 2 butiker. 1 vara på inköpslistan har erbjudanden. "
+            "Billigast för hela listan: City Gross. Kunde inte hämta erbjudanden från ÖoB. "
+            "Alla priser är inte klara än från ICA Maxi.")
 
 
 class Beskrivningar(unittest.TestCase):

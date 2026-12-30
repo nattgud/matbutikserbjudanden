@@ -21,13 +21,18 @@ def senaste_tillfalle(nu: datetime, timme: int) -> datetime:
     return tid if tid <= nu else tid - timedelta(days=1)
 
 
-def har_bytt(gamla: list[dict], nya: list[dict]) -> bool:
-    """Om butiken har lagt ut nya erbjudanden: mer än hälften fanns inte förra gången."""
+def antal_nya(gamla: list[dict], nya: list[dict]) -> int:
+    """Så många av erbjudandena fanns inte förra gången."""
     def nyckel(e: dict) -> tuple:
         return e["namn"], e.get("storlek"), e["erbjudande"]
 
     fanns = {nyckel(e) for e in gamla}
-    return sum(nyckel(e) not in fanns for e in nya) * 2 > len(nya)
+    return sum(nyckel(e) not in fanns for e in nya)
+
+
+def har_bytt(gamla: list[dict], nya: list[dict]) -> bool:
+    """Om butiken har lagt ut nya erbjudanden: mer än hälften fanns inte förra gången."""
+    return antal_nya(gamla, nya) * 2 > len(nya)
 
 
 def erbjudanden_gamla(sparad: dict, nu: datetime, timme: int) -> bool:

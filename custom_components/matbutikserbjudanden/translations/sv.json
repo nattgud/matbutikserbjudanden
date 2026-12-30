@@ -9,11 +9,13 @@
           "inkopslista": "Inköpslista",
           "beskrivningar": "Visa billigaste butiken i listan",
           "butiker": "Butiker",
-          "webblasare": "Webbläsare för Coop"
+          "webblasare": "Webbläsare för Coop",
+          "notis": "Skicka notis till"
         },
         "data_description": {
           "webblasare": "Adress till en Chromium med fjärrstyrning, till exempel http://192.168.1.10:9222. Behövs bara för Coop.",
-          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där. Görs bara om listan har stöd för beskrivningar."
+          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där. Görs bara om listan har stöd för beskrivningar.",
+          "notis": "Mobiler med Home Assistant-appen. De får en notis när nya erbjudanden och priserna för listan är hämtade, oftast på måndagsmorgonen. Lämna tomt om du inte vill ha någon."
         }
       }
     },
@@ -32,11 +34,13 @@
           "inkopslista": "Inköpslista",
           "beskrivningar": "Visa billigaste butiken i listan",
           "butiker": "Butiker",
-          "webblasare": "Webbläsare för Coop"
+          "webblasare": "Webbläsare för Coop",
+          "notis": "Skicka notis till"
         },
         "data_description": {
           "webblasare": "Adress till en Chromium med fjärrstyrning, till exempel http://192.168.1.10:9222. Behövs bara för Coop.",
-          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där. Görs bara om listan har stöd för beskrivningar."
+          "beskrivningar": "Skriver billigaste butiken som beskrivning på varje rad, till exempel \"🏷️ Billigast: City Gross, 10,83 kr/l\". Beskrivningar du själv har skrivit ändras inte. Synkas listan syns texten även där. Görs bara om listan har stöd för beskrivningar.",
+          "notis": "Mobiler med Home Assistant-appen. De får en notis när nya erbjudanden och priserna för listan är hämtade, oftast på måndagsmorgonen. Lämna tomt om du inte vill ha någon."
         }
       }
     },

@@ -76,6 +76,20 @@ Under varje vara i Home Assistants vanliga listvy står till exempel:
 - Texten tas bort när varan bockas av, när du stänger av valet och när integrationen tas bort.
 - Synkas listan syns texten för alla som delar den.
 
+## Notis i mobilen
+
+Välj en eller flera mobiler under *Skicka notis till* i integrationens inställningar. De behöver ha Home
+Assistant-appen. Då kommer till exempel:
+
+> **Nya erbjudanden och priser**
+> 612 nya erbjudanden från 11 butiker. 4 varor på inköpslistan har erbjudanden. Billigast för hela
+> listan: Willys Långebro.
+
+- Det blir en enda notis, när erbjudandena och listans priser är hämtade. ICA:s priser kan ta några timmar.
+  Efter fyra timmar skickas notisen ändå och säger vad som saknas.
+- Den skickas bara när det finns nya erbjudanden, oftast på måndagen, och inte när du lägger till en vara.
+- Ett tryck på notisen öppnar panelen.
+
 ## Prisjämförelsen
 
 | Butik | Erbjudanden | Ordinarie priser |

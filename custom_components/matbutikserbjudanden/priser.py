@@ -229,6 +229,12 @@ class Priser:
                     ut.append(kat)
         return ut
 
+    def pagar(self) -> bool:
+        """Om priser för listan är på väg. Förrådet, och butiker som sagt ifrån, räknas inte."""
+        nu = dt_util.now()
+        return any(self._fattas(k) for k in self.kallor
+                   if butiker.far_hamtas(k.kedja, nu) and k.nyckel not in self._fel)
+
     # ---------- Hämtning ----------
 
     @callback

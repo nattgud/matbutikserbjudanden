@@ -6,6 +6,7 @@ CONF_LISTA = "inkopslista"
 CONF_BUTIKER = "butiker"
 CONF_WEBBLASARE = "webblasare"
 CONF_BESKRIVNINGAR = "beskrivningar"
+CONF_NOTIS = "notis"
 
 # Klockan 06:00 i Home Assistants tidszon hämtas de butiker som kan ha nya erbjudanden.
 # Vilka det är avgörs i vanor.py.

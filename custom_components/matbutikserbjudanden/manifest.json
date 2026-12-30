@@ -2,6 +2,7 @@
   "domain": "matbutikserbjudanden",
   "name": "Matbutikserbjudanden",
   "after_dependencies": [
+    "mobile_app",
     "todo"
   ],
   "codeowners": [
@@ -22,5 +23,5 @@
     "beautifulsoup4>=4.12"
   ],
   "single_config_entry": true,
-  "version": "1.4.2"
+  "version": "1.5.0"
 }

@@ -9,11 +9,13 @@
           "inkopslista": "Shopping list",
           "beskrivningar": "Show the cheapest store in the list",
           "butiker": "Stores",
-          "webblasare": "Browser for Coop"
+          "webblasare": "Browser for Coop",
+          "notis": "Send notification to"
         },
         "data_description": {
           "webblasare": "Address of a Chromium with remote debugging, for example http://192.168.1.10:9222. Only needed for Coop.",
-          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish. Only done if the list supports descriptions."
+          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish. Only done if the list supports descriptions.",
+          "notis": "Phones with the Home Assistant app. They get one notification when new offers and the prices for the list have been fetched, usually on Monday morning. Leave empty for none."
         }
       }
     },
@@ -32,11 +34,13 @@
           "inkopslista": "Shopping list",
           "beskrivningar": "Show the cheapest store in the list",
           "butiker": "Stores",
-          "webblasare": "Browser for Coop"
+          "webblasare": "Browser for Coop",
+          "notis": "Send notification to"
         },
         "data_description": {
           "webblasare": "Address of a Chromium with remote debugging, for example http://192.168.1.10:9222. Only needed for Coop.",
-          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish. Only done if the list supports descriptions."
+          "beskrivningar": "Writes the cheapest store as the description of each item. Descriptions you have written yourself are left alone. If the list is synced, the text shows there too. The text is in Swedish. Only done if the list supports descriptions.",
+          "notis": "Phones with the Home Assistant app. They get one notification when new offers and the prices for the list have been fetched, usually on Monday morning. Leave empty for none."
         }
       }
     },

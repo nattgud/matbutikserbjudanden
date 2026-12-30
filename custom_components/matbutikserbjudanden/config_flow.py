@@ -17,6 +17,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    DeviceSelector,
+    DeviceSelectorConfig,
     EntitySelector,
     EntitySelectorConfig,
     SelectOptionDict,
@@ -27,7 +29,15 @@ from homeassistant.helpers.selector import (
 )
 
 from . import coop, markning
-from .const import BUTIKER, CONF_BESKRIVNINGAR, CONF_BUTIKER, CONF_LISTA, CONF_WEBBLASARE, DOMAIN
+from .const import (
+    BUTIKER,
+    CONF_BESKRIVNINGAR,
+    CONF_BUTIKER,
+    CONF_LISTA,
+    CONF_NOTIS,
+    CONF_WEBBLASARE,
+    DOMAIN,
+)
 from .coordinator import butiks_id
 
 _ALLA = [SelectOptionDict(value=butiks_id(k, i), label=n) for n, k, i in BUTIKER]
@@ -36,6 +46,8 @@ _FORVALDA = [butiks_id(k, i) for _, k, i in BUTIKER if k != "coop"]
 SCHEMA = vol.Schema({
     vol.Required(CONF_LISTA): EntitySelector(EntitySelectorConfig(domain="todo")),
     vol.Optional(CONF_BESKRIVNINGAR, default=True): BooleanSelector(),
+    vol.Optional(CONF_NOTIS): DeviceSelector(DeviceSelectorConfig(
+        integration="mobile_app", multiple=True)),
     vol.Required(CONF_BUTIKER, default=_FORVALDA): SelectSelector(SelectSelectorConfig(
         options=_ALLA, multiple=True, mode=SelectSelectorMode.LIST)),
     vol.Optional(CONF_WEBBLASARE): TextSelector(),
