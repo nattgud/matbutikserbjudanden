@@ -119,7 +119,8 @@ Så hålls antalet anrop nere:
   Willys över, även när du trycker på *Hämta nu*, och hämtas nästa morgon.
 - För att nya varor ändå ska få pris från Willys på eftermiddagen läggs alla varugrupper i ett förråd på
   morgonen. Det som står på listan eller brukar göra det hämtas först och varje vecka, resten var fjärde
-  vecka. Första gången tar det ungefär en halvtimme, med tio sekunder mellan anropen.
+  vecka. Första gången tar det ungefär en halvtimme, med tio sekunder mellan anropen. Förrådet är ungefär
+  3 MB och sparas en enda gång, när allt är hämtat, för att skona minneskortet.
 - Misslyckas en butik görs två nya försök med en timmes mellanrum. De gamla erbjudandena ligger
   kvar tills de går ut.
 - Mängder i raden ("2 l mjölk") ignoreras. Osäkra träffar, som *Kaffefilter* för "kaffe", hamnar

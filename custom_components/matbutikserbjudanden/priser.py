@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
 from time import time
-from typing import Any
 from zlib import crc32
 
 import requests
@@ -27,6 +26,8 @@ _LOGGER = logging.getLogger(__name__)
 SAMLA = 4  # sekunder att vänta in fler nya rader innan hämtningen börjar
 MELLAN_KATEGORIER = 0.5  # sekunder, utöver pausen före varje anrop
 SPARA_EFTER = 30
+# Förrådet sparas när allt är hämtat. Startar Home Assistant om innan dess sparas det då.
+SPARA_FORRAD_SENAST = 3600
 TRAD_LIVSLANGD = timedelta(days=30)
 GLOM_EFTER = timedelta(weeks=5)
 FORRAD_LIVSLANGD = timedelta(weeks=4)
@@ -50,6 +51,15 @@ class Kalla:
 
 def prislager(hass: HomeAssistant) -> Store:
     return Store(hass, 1, f"{DOMAIN}_priser")
+
+
+def forradslager(hass: HomeAssistant) -> Store:
+    """Egen fil, så att det stora förrådet inte skrivs om varje gång något annat ändras."""
+    return Store(hass, 1, f"{DOMAIN}_forrad")
+
+
+def _i_forradet(nyckel: str) -> bool:
+    return nyckel.split(":")[0] in butiker.BESOKSTIDER
 
 
 def kallor(valda: list, webblasare: str) -> list[Kalla]:
@@ -76,6 +86,8 @@ class Priser:
         self._vid_nytt = vid_nytt
         self.kallor = kallor(valda, webblasare)
         self._lager = prislager(hass)
+        self._forradslager = forradslager(hass)
+        self._forrad_osparat = False
         # "källa|kategori" -> {"hamtad", "anvand", "varor"}
         self._kategorier: dict[str, dict] = {}
         self._trad: dict[str, dict] = {}   # källa -> {"hamtad", "id": {sökväg: id}}
@@ -94,6 +106,7 @@ class Priser:
 
     async def async_starta(self) -> None:
         sparat = await self._lager.async_load() or {}
+        forrad = await self._forradslager.async_load() or {}
         self._trad = sparat.get("trad", {})
         self._vanor = sparat.get("vanor", {})
         self._fel = sparat.get("fel", {})
@@ -103,7 +116,7 @@ class Priser:
         egna = {k.nyckel for k in self.kallor}
         grans = dt_util.utcnow() - GLOM_EFTER
         self._kategorier = {
-            n: k for n, k in sparat.get("kategorier", {}).items()
+            n: k for n, k in (sparat.get("kategorier", {}) | forrad.get("kategorier", {})).items()
             if n.split("|")[0] in egna and datetime.fromisoformat(k["anvand"]) > grans}
         self._index = await self._hass.async_add_executor_job(
             lambda: {n: _indexera(k["varor"]) for n, k in self._kategorier.items()})
@@ -254,12 +267,18 @@ class Priser:
                 self._kategorier[nyckel] = {"hamtad": nu, "anvand": nu, "varor": [
                     {f: x for f, x in v.items() if x not in (None, "", False)} for v in varor]}
                 self._index[nyckel] = await self._hass.async_add_executor_job(_indexera, varor)
-                self._spara_snart()
+                if _i_forradet(nyckel):
+                    self._forrad_osparat = True
+                    self._forradslager.async_delay_save(self._forradsdata, SPARA_FORRAD_SENAST)
+                else:
+                    self._spara_snart()
                 if any(kat in kalla.kategorier(g) for g in self._grupper()):
                     self._vid_nytt()  # förrådet ändrar inget på listan
                 await asyncio.sleep(MELLAN_KATEGORIER)
         finally:
             self._arbetar.discard(kalla.nyckel)
+            if self._forrad_osparat and _i_forradet(kalla.nyckel):
+                self._forradslager.async_delay_save(self._forradsdata, SPARA_EFTER)
             self._vid_nytt()
 
     async def _async_vanta_pa_tur(self, kedja: str) -> None:
@@ -270,7 +289,8 @@ class Priser:
             await asyncio.sleep(max(0, min(period, tider[-takt.ANTAL] + period - time())))
         tider.append(time())
         del tider[:-takt.ANTAL]
-        self._spara_snart()
+        if period:
+            self._spara_snart()
 
     @callback
     def _notera_fel(self, kalla: Kalla, fel: Exception) -> None:
@@ -344,16 +364,21 @@ class Priser:
     def _data(self) -> dict:
         return {"trad": self._trad, "vanor": self._vanor, "fel": self._fel, "anrop": self._anrop,
                 "takter": self._takter,
-                "kategorier": dict(self._kategorier)}
+                "kategorier": {n: k for n, k in self._kategorier.items() if not _i_forradet(n)}}
+
+    def _forradsdata(self) -> dict:
+        self._forrad_osparat = False
+        return {"kategorier": {n: k for n, k in self._kategorier.items() if _i_forradet(n)}}
 
     @callback
     def _spara_snart(self) -> None:
         self._lager.async_delay_save(self._data, SPARA_EFTER)
 
-    @callback
-    def _spara_nu(self) -> Coroutine[Any, Any, None]:
+    async def _spara_nu(self) -> None:
         """Home Assistant väntar in sparningen innan integrationen laddas om eller tas bort."""
-        return self._lager.async_save(self._data())
+        await self._lager.async_save(self._data())
+        if self._forrad_osparat:
+            await self._forradslager.async_save(self._forradsdata())
 
     # ---------- Läsning ----------
 
