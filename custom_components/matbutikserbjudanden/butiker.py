@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, time as dtid, timedelta
 import html
 import json
 import re
+import threading
 import time
 from zoneinfo import ZoneInfo
 
@@ -18,7 +19,8 @@ import requests
 PAUS = 1.0  # sekunder mellan anrop, för att inte belasta sajterna
 # Willys robots.txt ber om 10 sekunder mellan anrop och besök bara 04:00-08:45 UTC.
 PAUSER = {"willys": 10.0}
-BESOKSTIDER = {"willys": (dtid(4, 0), dtid(8, 45))}
+# Slutar lite tidigare, så att en påbörjad kategori hinner bli klar.
+BESOKSTIDER = {"willys": (dtid(4, 0), dtid(8, 42))}
 UA = "Mozilla/5.0 (compatible; MatErbjudanden/1.0; privat bruk)"
 
 FALT = ["butik", "namn", "marke", "storlek", "kategori", "erbjudande", "pris", "antal",
@@ -87,8 +89,22 @@ def las_js(sida, start):
     return json.JSONDecoder().raw_decode(js)[0]
 
 
+_las = {kedja: threading.Lock() for kedja in PAUSER}
+_senast = dict.fromkeys(PAUSER, float("-inf"))
+
+
+def _vanta(kedja):
+    """Pausen före ett anrop. Kedjor med egen paus delar den mellan alla trådar."""
+    if kedja not in PAUSER:
+        time.sleep(PAUS)
+        return
+    with _las[kedja]:
+        time.sleep(max(0, _senast[kedja] + PAUSER[kedja] - time.monotonic()))
+        _senast[kedja] = time.monotonic()
+
+
 def hamta(s, url, **params):
-    time.sleep(getattr(s, "paus", PAUS))
+    _vanta(getattr(s, "kedja", None))
     r = s.get(url, params=params or None, timeout=30)
     if r.status_code in (202, 403, 429):  # 202 är ICA:s robotkontroll, med tom sida
         raise Avvisad(f"butiken tar inte emot fler anrop just nu ({r.status_code})")
@@ -376,5 +392,5 @@ def hamta_butik(kedja, id_):
     """Hämtar en butik. Blockerar, kör i en tråd."""
     with requests.Session() as s:
         s.headers.update({"User-Agent": UA, "Accept-Language": "sv-SE,sv;q=0.9"})
-        s.paus = PAUSER.get(kedja, PAUS)
+        s.kedja = kedja
         return KEDJOR[kedja](s, id_)

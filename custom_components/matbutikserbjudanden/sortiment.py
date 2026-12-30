@@ -21,6 +21,9 @@ from .butiker import ENHETER, hamta, kr, rad, tal
 
 COOP_BUTIK = "Coop (hemleverans)"
 MAX_VAROR = 1000
+# Willys e-handel har samma priser som Långebro. Willys Hemma är dyrare, så där finns bara erbjudandena.
+WILLYS_BUTIK = "2108"
+WILLYS_SIDOR = 8
 
 
 class Grupp(NamedTuple):
@@ -31,168 +34,272 @@ class Grupp(NamedTuple):
     coop: tuple[str, ...] = ()      # adressen efter /handla/varor/
     # Högst vikt vinner: "kvarg hallon" är kvarg, inte frukt.
     vikt: int = 2
+    willys: tuple[str, ...] = ()    # adressen efter /c/
 
 
 GRUPPER: dict[str, Grupp] = {
     # Mejeri
-    "mjölk": Grupp("mjölk", ("Mejeri-Ost/Mjölk",), (1584,), ("mejeri-agg/mjolk",)),
+    "mjölk": Grupp("mjölk", ("Mejeri-Ost/Mjölk",), (1584,), ("mejeri-agg/mjolk",),
+        willys=("mejeri-ost-och-agg/mjolk",)),
     "växtdryck": Grupp("havredryck sojadryck mandeldryck växtdryck havremjölk sojamjölk mandelmjölk",
-                       ("Mejeri-Ost/Mjölk",), (1583,), ("mejeri-agg/mjolk",)),
-    "fil": Grupp("fil filmjölk", ("Mejeri-Ost/Filmjölk",), (1580,), ("mejeri-agg/yoghurt-fil",)),
-    "yoghurt": Grupp("yoghurt yogurt", ("Mejeri-Ost/Yoghurt",), (1582,), ("mejeri-agg/yoghurt-fil",)),
+                       ("Mejeri-Ost/Mjölk",), (1583,), ("mejeri-agg/mjolk",),
+        willys=("mejeri-ost-och-agg/havre-soja-risdryck-mm",)),
+    "fil": Grupp("fil filmjölk", ("Mejeri-Ost/Filmjölk",), (1580,), ("mejeri-agg/yoghurt-fil",),
+        willys=("mejeri-ost-och-agg/filmjolk-och-yoghurt",)),
+    "yoghurt": Grupp("yoghurt yogurt", ("Mejeri-Ost/Yoghurt",), (1582,), ("mejeri-agg/yoghurt-fil",),
+        willys=("mejeri-ost-och-agg/filmjolk-och-yoghurt",)),
     "kvarg": Grupp("kvarg cottage keso", ("Mejeri-Ost/Kvarg", "Mejeri-Ost/Cottage-cheese"), (1589,),
-                   ("mejeri-agg/kvarg-cottage-cheese",)),
+                   ("mejeri-agg/kvarg-cottage-cheese",),
+        willys=("mejeri-ost-och-agg/kvarg-och-cottage-cheese",)),
     "grädde": Grupp("grädde vispgrädde matlagningsgrädde", ("Mejeri-Ost/Grädde",), (1581,),
-                    ("mejeri-agg/gradde",)),
+                    ("mejeri-agg/gradde",),
+        willys=("mejeri-ost-och-agg/matlagning",)),
     "gräddfil": Grupp("gräddfil fraiche", ("Mejeri-Ost/Gräddfil", "Mejeri-Ost/Crème-fraiche"), (1581,),
-                      ("mejeri-agg/matlagningsmejerier",)),
+                      ("mejeri-agg/matlagningsmejerier",),
+        willys=("mejeri-ost-och-agg/matlagning",)),
     "smör": Grupp("smör margarin bregott", ("Mejeri-Ost/Smör-Margarin",), (1587,),
-                  ("mejeri-agg/smor-margarin",)),
-    "ägg": Grupp("ägg", ("Mejeri-Ost/Ägg-Jäst",), (1576,), ("mejeri-agg/agg-jast",)),
-    "jäst": Grupp("jäst", ("Mejeri-Ost/Ägg-Jäst",), (1601,), ("mejeri-agg/agg-jast",)),
+                  ("mejeri-agg/smor-margarin",),
+        willys=("mejeri-ost-och-agg/smor-margarin-och-jast",)),
+    "ägg": Grupp("ägg", ("Mejeri-Ost/Ägg-Jäst",), (1576,), ("mejeri-agg/agg-jast",),
+        willys=("mejeri-ost-och-agg/agg",)),
+    "jäst": Grupp("jäst", ("Mejeri-Ost/Ägg-Jäst",), (1601,), ("mejeri-agg/agg-jast",),
+        willys=("mejeri-ost-och-agg/smor-margarin-och-jast",)),
     "ost": Grupp("ost", ("Mejeri-Ost/Ost",), (1578, 1579, 1585, 1577),
-                 ("ost/palaggsost", "ost/dessertost", "ost/matlagningsost")),
+                 ("ost/palaggsost", "ost/dessertost", "ost/matlagningsost"),
+        willys=("mejeri-ost-och-agg/ost",)),
     "matlagningsost": Grupp("fetaost feta halloumi mozzarella parmesan ricotta mascarpone",
-                            ("Mejeri-Ost/Ost",), (1577,), ("ost/matlagningsost",)),
+                            ("Mejeri-Ost/Ost",), (1577,), ("ost/matlagningsost",),
+        willys=("mejeri-ost-och-agg/ost",)),
     "juice": Grupp("juice smoothie fruktdryck", ("Dryck/Juice-Fruktdryck",), (4332,),
-                   ("mejeri-agg/juice-fruktdryck", "dryck/juice-fruktdryck")),
+                   ("mejeri-agg/juice-fruktdryck", "dryck/juice-fruktdryck"),
+        willys=("dryck/juice-fruktdryck-och-smoothie",)),
 
     # Frukt och grönt
-    "frukt": Grupp("", ("Frukt-Grönt/Frukt",), (1454,), ("frukt-gronsaker/frukt-bar",), 1),
-    "bär": Grupp("", ("Frukt-Grönt/Färska-bär",), (1454,), ("frukt-gronsaker/frukt-bar",), 1),
+    "frukt": Grupp("", ("Frukt-Grönt/Frukt",), (1454,), ("frukt-gronsaker/frukt-bar",), 1,
+        willys=("frukt-och-gront/frukt", "frukt-och-gront/kryddor-och-smaksattare")),
+    "bär": Grupp("", ("Frukt-Grönt/Färska-bär",), (1454,), ("frukt-gronsaker/frukt-bar",), 1,
+        willys=("frukt-och-gront/farska-bar",)),
     "grönsaker": Grupp("chili ingefära fänkål sparris böngroddar",
-                       ("Frukt-Grönt/Grönsaker",), (1453,), ("frukt-gronsaker/gronsaker",), 1),
-    "lök": Grupp("lök vitlök purjolök salladslök schalottenlök", ("Frukt-Grönt/Lök",), (1453,), ("frukt-gronsaker/gronsaker",), 1),
-    "kål": Grupp("kål broccoli", ("Frukt-Grönt/Kål",), (1453,), ("frukt-gronsaker/gronsaker",), 1),
+                       ("Frukt-Grönt/Grönsaker",), (1453,), ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/gronsaker", "frukt-och-gront/kryddor-och-smaksattare")),
+    "lök": Grupp("lök vitlök purjolök salladslök schalottenlök", ("Frukt-Grönt/Lök",), (1453,), ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/potatis-och-rotsaker",)),
+    "kål": Grupp("kål broccoli", ("Frukt-Grönt/Kål",), (1453,), ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/gronsaker",)),
     "rotfrukter": Grupp("morot palsternacka rödbeta rotselleri kålrot jordärtskocka rotfrukt",
-                        ("Frukt-Grönt/Rotfrukter",), (1452,), ("frukt-gronsaker/gronsaker",), 1),
-    "potatis": Grupp("potatis", ("Frukt-Grönt/Potatis",), (1452,), ("frukt-gronsaker/gronsaker",), 1),
+                        ("Frukt-Grönt/Rotfrukter",), (1452,), ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/potatis-och-rotsaker",)),
+    "potatis": Grupp("potatis", ("Frukt-Grönt/Potatis",), (1452,), ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/potatis-och-rotsaker",)),
     "sallad": Grupp("sallad ruccola babyspenat", ("Frukt-Grönt/Grönsaker",), (1451,),
-                    ("frukt-gronsaker/gronsaker",), 1),
-    "svamp": Grupp("svamp champinjon", ("Frukt-Grönt/Svamp",), (1450,), ("frukt-gronsaker/gronsaker",), 1),
+                    ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/gronsaker",)),
+    "svamp": Grupp("svamp champinjon", ("Frukt-Grönt/Svamp",), (1450,), ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/svamp",)),
     "färska kryddor": Grupp("basilika persilja dill koriander gräslök timjan rosmarin mynta",
-                            ("Frukt-Grönt/Färska-kryddor",), (1449,), ("frukt-gronsaker/gronsaker",), 1),
+                            ("Frukt-Grönt/Färska-kryddor",), (1449,), ("frukt-gronsaker/gronsaker",), 1,
+        willys=("frukt-och-gront/kryddor-och-smaksattare",)),
 
     # Kött, fågel, chark och fisk
     "färs": Grupp("färs köttfärs", ("Kött-Chark-Fågel/Köttfärs",), (1497,),
-                  ("kott-fagel-chark/notkott", "kott-fagel-chark/flask")),
-    "nötkött": Grupp("", ("Kött-Chark-Fågel/Kött",), (1494,), ("kott-fagel-chark/notkott",)),
-    "fläskkött": Grupp("", ("Kött-Chark-Fågel/Kött",), (1498,), ("kott-fagel-chark/flask",)),
-    "lammkött": Grupp("", ("Kött-Chark-Fågel/Kött",), (6009,), ("kott-fagel-chark/lamm",)),
+                  ("kott-fagel-chark/notkott", "kott-fagel-chark/flask"),
+        willys=("kott-chark-och-fagel/kott/kottfars",)),
+    "nötkött": Grupp("", ("Kött-Chark-Fågel/Kött",), (1494,), ("kott-fagel-chark/notkott",),
+        willys=("kott-chark-och-fagel/kott/not-och-kalv",)),
+    "fläskkött": Grupp("", ("Kött-Chark-Fågel/Kött",), (1498,), ("kott-fagel-chark/flask",),
+        willys=("kott-chark-och-fagel/kott/flask",)),
+    "lammkött": Grupp("", ("Kött-Chark-Fågel/Kött",), (6009,), ("kott-fagel-chark/lamm",),
+        willys=("kott-chark-och-fagel/kott/lamm-och-vilt",)),
     "kyckling": Grupp("kyckling kycklingfilé kycklinglår", ("Kött-Chark-Fågel/Kyckling-Fågel", "Fryst/Fryst-fågel"),
-                      (1495, 1840), ("kott-fagel-chark/kyckling-fagel", "frys/fagel")),
-    "korv": Grupp("korv falukorv ölkorv", ("Kött-Chark-Fågel/Korv",), (1635,), ("kott-fagel-chark/korv",)),
-    "bacon": Grupp("bacon", ("Kött-Chark-Fågel/Matchark",), (7436,), ("kott-fagel-chark/chark",)),
+                      (1495, 1840), ("kott-fagel-chark/kyckling-fagel", "frys/fagel"),
+        willys=("kott-chark-och-fagel/fagel",)),
+    "korv": Grupp("korv falukorv ölkorv", ("Kött-Chark-Fågel/Korv",), (1635,), ("kott-fagel-chark/korv",),
+        willys=("kott-chark-och-fagel/korv",)),
+    "bacon": Grupp("bacon", ("Kött-Chark-Fågel/Matchark",), (7436,), ("kott-fagel-chark/chark",),
+        willys=("kott-chark-och-fagel/chark",)),
     "köttbullar": Grupp("köttbulle", ("Kött-Chark-Fågel/Matchark", "Fryst/Fryst-kött-burgare"), (3926, 1840),
-                        ("kott-fagel-chark/chark", "frys/kott-vilt")),
+                        ("kott-fagel-chark/chark", "frys/kott-vilt"),
+        willys=("fardigmat/kottbullar-och-farsprodukter",)),
     "pålägg": Grupp("pålägg skinka salami leverpastej", ("Kött-Chark-Fågel/Pålägg",), (1636,),
-                    ("kott-fagel-chark/palagg-deli",)),
+                    ("kott-fagel-chark/palagg-deli",),
+        willys=("kott-chark-och-fagel/palagg",)),
     "hamburgare": Grupp("hamburgare", ("Kött-Chark-Fågel/Köttfärs", "Fryst/Fryst-kött-burgare"), (1497, 1840),
-                        ("kott-fagel-chark/notkott", "frys/kott-vilt")),
+                        ("kott-fagel-chark/notkott", "frys/kott-vilt"),
+        willys=("kott-chark-och-fagel/kott/kottfars", "fryst/kott-burgare-och-korv-mm")),
     "fisk": Grupp("fisk fiskpinnar", ("Fisk-Skaldjur/Fisk", "Fryst/Fryst-fisk-Skaldjur"), (1658, 1841),
-                  ("fisk-skaldjur/fisk", "frys/fisk-skaldjur")),
-    "sill": Grupp("sill ansjovis", ("Fisk-Skaldjur/Sill-Ansjovis",), (1660,), ("fisk-skaldjur/fisk",)),
-    "kaviar": Grupp("kaviar löjrom rom stenbitsrom", ("Fisk-Skaldjur/Kaviar-Rom",), (1659,), ("fisk-skaldjur/kaviar-rom",)),
+                  ("fisk-skaldjur/fisk", "frys/fisk-skaldjur"),
+        willys=("fisk-och-skaldjur/fisk", "fryst/fisk-och-skaldjur")),
+    "sill": Grupp("sill ansjovis", ("Fisk-Skaldjur/Sill-Ansjovis",), (1660,), ("fisk-skaldjur/fisk",),
+        willys=("fisk-och-skaldjur/sill-ansjovis-och-sardiner",)),
+    "kaviar": Grupp("kaviar löjrom rom stenbitsrom", ("Fisk-Skaldjur/Kaviar-Rom",), (1659,), ("fisk-skaldjur/kaviar-rom",),
+        willys=("fisk-och-skaldjur/kaviar-och-rom",)),
     "skaldjur": Grupp("räka", ("Fisk-Skaldjur/Skaldjur", "Fryst/Fryst-fisk-Skaldjur"), (1661, 1665, 1666),
-                      ("fisk-skaldjur/skaldjur", "frys/fisk-skaldjur")),
+                      ("fisk-skaldjur/skaldjur", "frys/fisk-skaldjur"),
+        willys=("fisk-och-skaldjur/skaldjur-och-havsdelikatesser",)),
     "vegetariskt": Grupp("tofu quorn vegofärs falafel", ("Vegetariskt/Färsk-vegetarisk-färdigmat",
                          "Fryst/Fryst-vegetarisk-färdigmat"), (3474, 3477, 11922),
-                         ("vegetariskt/farskt", "vegetariskt/fryst")),
+                         ("vegetariskt/farskt", "vegetariskt/fryst"),
+        willys=("vegetariskt/tofu",
+                "vegetariskt/snabblagat",
+                "vegetariskt/fryst-vegetariskt",
+                "vegetariskt/ovrigt-vegetariskt")),
 
     # Bröd
-    "bröd": Grupp("bröd limpa", ("Bröd-Kakor/Matbröd",), (1557,), ("brod-bageri/matbrod",)),
+    "bröd": Grupp("bröd limpa", ("Bröd-Kakor/Matbröd",), (1557,), ("brod-bageri/matbrod",),
+        willys=("brod-och-kakor/brod",)),
     "knäckebröd": Grupp("knäckebröd skorpa", ("Bröd-Kakor/Knäckebröd-Skorpor",), (1554,),
-                        ("brod-bageri/knackebrod",)),
+                        ("brod-bageri/knackebrod",),
+        willys=("brod-och-kakor/knackebrod-och-skorpor",)),
     "korvbröd": Grupp("korvbröd hamburgerbröd pitabröd tortillabröd",
                       ("Bröd-Kakor/Korvbröd-Hamburgerbröd-Maträttsbröd",), (1573,),
-                      ("brod-bageri/korvbrod-hamburgerbrod-ovrigt",)),
+                      ("brod-bageri/korvbrod-hamburgerbrod-ovrigt",),
+        willys=("brod-och-kakor/fastfoodbrod",)),
     "fikabröd": Grupp("bulle kanelbulle muffin wienerbröd sockerkaka", ("Bröd-Kakor/Kaffebröd",), (1556,),
-                      ("brod-bageri/fikabrod",)),
+                      ("brod-bageri/fikabrod",),
+        willys=("brod-och-kakor/kondis-och-fika",)),
     "kex": Grupp("kex kaka", ("Bröd-Kakor/Kex-kakor",), (1553, 1556),
-                 ("brod-bageri/ostkex-majskakor-tilltugg", "brod-bageri/fikabrod")),
+                 ("brod-bageri/ostkex-majskakor-tilltugg", "brod-bageri/fikabrod"),
+        willys=("brod-och-kakor/kex-och-kakor",)),
 
     # Skafferi
-    "kaffe": Grupp("kaffe", ("Skafferi/Kaffe-te-choklad",), (4090,), ("dryck/kaffe",)),
-    "te": Grupp("te", ("Skafferi/Kaffe-te-choklad",), (4090,), ("dryck/te",)),
-    "chokladdryck": Grupp("oboy chokladdryck", ("Skafferi/Kaffe-te-choklad",), (4090,), ("dryck/chokladdryck",)),
+    "kaffe": Grupp("kaffe", ("Skafferi/Kaffe-te-choklad",), (4090,), ("dryck/kaffe",),
+        willys=("dryck/kaffe",)),
+    "te": Grupp("te", ("Skafferi/Kaffe-te-choklad",), (4090,), ("dryck/te",),
+        willys=("dryck/te-och-choklad",)),
+    "chokladdryck": Grupp("oboy chokladdryck", ("Skafferi/Kaffe-te-choklad",), (4090,), ("dryck/chokladdryck",),
+        willys=("dryck/te-och-choklad",)),
     "pasta": Grupp("pasta spaghetti makaroner nudel lasagneplattor", ("Skafferi/Pasta-ris-mos",), (1690,),
-                   ("skafferi/pasta-pastasas",)),
-    "pastasås": Grupp("pastasås pesto", ("Skafferi/Pasta-ris-mos",), (1690,), ("skafferi/pasta-pastasas",)),
+                   ("skafferi/pasta-pastasas",),
+        willys=("skafferi/pasta-ris-och-matgryn", "skafferi/asien")),
+    "pastasås": Grupp("pastasås pesto", ("Skafferi/Pasta-ris-mos",), (1690,), ("skafferi/pasta-pastasas",),
+        willys=("skafferi/kryddor-och-smaksattare/sas-dressing-och-majonnas",
+                "skafferi/konserver-och-burkar")),
     "ris": Grupp("ris couscous bulgur quinoa matvete potatismos", ("Skafferi/Pasta-ris-mos",), (1690,),
-                 ("skafferi/ris-mos-gryner",)),
+                 ("skafferi/ris-mos-gryner",),
+        willys=("skafferi/pasta-ris-och-matgryn",)),
     "flingor": Grupp("flingor müsli granola havregryn mannagryn", ("Skafferi/Flingor-müsli-gryner",), (1723,),
-                     ("skafferi/flingor-musli", "skafferi/ris-mos-gryner")),
+                     ("skafferi/flingor-musli", "skafferi/ris-mos-gryner"),
+        willys=("skafferi/flingor-gryner-och-musli",)),
     "bakning": Grupp("mjöl socker bakpulver vaniljsocker florsocker sirap kakao ströbröd bikarbonat",
-                     ("Skafferi/Mjöl-Bakning",), (1747, 1686), ("skafferi/bakning",)),
+                     ("Skafferi/Mjöl-Bakning",), (1747, 1686), ("skafferi/bakning",),
+        willys=("skafferi/bakning",)),
     "sylt": Grupp("sylt marmelad honung mos jordnötssmör nutella", ("Skafferi/Sylt-mos-marmelad",), (1679,),
-                  ("skafferi/sylt-marmelad-ovrigt",)),
-    "tomatkonserv": Grupp("tomatpuré", ("Skafferi/Grönsakskonserver",), (1722,), ("skafferi/gronsakskonserver",)),
+                  ("skafferi/sylt-marmelad-ovrigt",),
+        willys=("skafferi/sylt-mos-och-marmelad", "skafferi/bakning")),
+    "tomatkonserv": Grupp("tomatpuré", ("Skafferi/Grönsakskonserver",), (1722,), ("skafferi/gronsakskonserver",),
+        willys=("skafferi/konserver-och-burkar",)),
     "konserver": Grupp("oliver majskorn ättiksgurka saltgurka kapris", ("Skafferi/Grönsakskonserver",), (1722,),
-                       ("skafferi/gronsakskonserver",)),
+                       ("skafferi/gronsakskonserver",),
+        willys=("skafferi/konserver-och-burkar", "skafferi/oliver-och-delikatesser")),
     "tonfisk": Grupp("tonfisk makrill", ("Skafferi/Fisk-köttkonserver",), (1722,),
-                     ("skafferi/kott-fiskkonserver",)),
-    "bönor": Grupp("böna lins kikärta", ("Skafferi/Bönor-linser-fröer",), (1740,), ("skafferi/bonor-linser",)),
+                     ("skafferi/kott-fiskkonserver",),
+        willys=("skafferi/konserver-och-burkar",)),
+    "bönor": Grupp("böna lins kikärta", ("Skafferi/Bönor-linser-fröer",), (1740,), ("skafferi/bonor-linser",),
+        willys=("skafferi/torra-baljvaxter", "skafferi/konserver-och-burkar")),
     "kryddor": Grupp("krydda salt peppar olja rapsolja olivolja vinäger ättika", ("Skafferi/Kryddor-smaksättare",),
-                     (1706,), ("kryddor-smaksattare/kryddor", "kryddor-smaksattare/olja-vinager")),
+                     (1706,), ("kryddor-smaksattare/kryddor", "kryddor-smaksattare/olja-vinager"),
+        willys=("skafferi/kryddor-och-smaksattare/kryddor",
+                "skafferi/kryddor-och-smaksattare/salt",
+                "skafferi/olja-och-vinager")),
     "fond": Grupp("buljong fond", ("Skafferi/Kryddor-smaksättare",), (1706,),
-                  ("kryddor-smaksattare/buljong-fond",)),
+                  ("kryddor-smaksattare/buljong-fond",),
+        willys=("skafferi/kryddor-och-smaksattare/buljong", "skafferi/kryddor-och-smaksattare/fond")),
     "sås": Grupp("sås ketchup senap majonnäs dressing bearnaise", ("Skafferi/Kryddor-smaksättare",
-                 "Färdigmat-Såser/Kylda-såser"), (1706, 1669), ("kryddor-smaksattare/saser-dressing",)),
+                 "Färdigmat-Såser/Kylda-såser"), (1706, 1669), ("kryddor-smaksattare/saser-dressing",),
+        willys=("skafferi/kryddor-och-smaksattare/sas-dressing-och-majonnas",
+                "skafferi/kryddor-och-smaksattare/ketchup-och-chilisas",
+                "skafferi/kryddor-och-smaksattare/senap",
+                "fardigmat/saser-grytbaser-och-ovriga-smaksattare")),
     "världens mat": Grupp("kokosmjölk soja sojasås taco tacokrydda tacosås tacoskal salsa currypasta",
                           ("Skafferi/Smaker-från-världen",), (1754, 1672),
-                          ("skafferi/asiatiska-livsmedel", "skafferi/tex-mex")),
+                          ("skafferi/asiatiska-livsmedel", "skafferi/tex-mex"),
+        willys=("skafferi/texmex", "skafferi/asien")),
 
     # Fryst och färdigmat
-    "frysta grönsaker": Grupp("wokgrönsaker", ("Fryst/Frysta-grönsaker",), (1827,), ("frys/gronsaker",)),
-    "frysta bär": Grupp("", ("Fryst/Fryst-frukt-bär",), (1839,), ("frys/bar-frukt",)),
-    "pommes": Grupp("pommes potatisbullar klyftpotatis", ("Fryst/Fryst-potatis",), (1828,), ("frys/gronsaker",)),
-    "glass": Grupp("glass", ("Fryst/Glass",), (1820,), ("frys/glass",)),
+    "frysta grönsaker": Grupp("wokgrönsaker", ("Fryst/Frysta-grönsaker",), (1827,), ("frys/gronsaker",),
+        willys=("fryst/gronsaker-och-kryddor",)),
+    "frysta bär": Grupp("", ("Fryst/Fryst-frukt-bär",), (1839,), ("frys/bar-frukt",),
+        willys=("fryst/frukt-och-bar",)),
+    "pommes": Grupp("pommes potatisbullar klyftpotatis", ("Fryst/Fryst-potatis",), (1828,), ("frys/gronsaker",),
+        willys=("fryst/potatis",)),
+    "glass": Grupp("glass", ("Fryst/Glass",), (1820,), ("frys/glass",),
+        willys=("fryst/glass",)),
     "pizza": Grupp("pizza pizzadeg pajdeg smördeg", ("Färdigmat-Såser/Pizza-Paj-Deg", "Fryst/Fryst-färdigmat"),
-                   (1829, 17860), ("frys/fardigt-att-varma",)),
-    "soppa": Grupp("soppa", ("Färdigmat-Såser/Soppa",), (6014,), ("fardigmat-mellanmal/fardigmat",)),
+                   (1829, 17860), ("frys/fardigt-att-varma",),
+        willys=("fardigmat/pizza-paj-och-piroger-mm", "fryst/bageri")),
+    "soppa": Grupp("soppa", ("Färdigmat-Såser/Soppa",), (6014,), ("fardigmat-mellanmal/fardigmat",),
+        willys=("skafferi/soppor-och-kramer",
+                "fardigmat/portionsratter-och-snabblagat/fardiga-soppor-och-grytor")),
     "pannkakor": Grupp("pannkaka", ("Färdigmat-Såser/Pannkakor-Våfflor-Gröt",), (3928,),
-                       ("fardigmat-mellanmal/fardigmat",)),
+                       ("fardigmat-mellanmal/fardigmat",),
+        willys=("fryst/fardigmat/pannkakor-och-crepes",)),
 
     # Dryck
-    "läsk": Grupp("läsk", ("Dryck/Läsk",), (1794,), ("dryck/lask",)),
-    "vatten": Grupp("vatten", ("Dryck/Vatten",), (1791,), ("dryck/vatten",)),
-    "saft": Grupp("saft", ("Dryck/Saft-Lightdryck",), (1793,), ("dryck/saft-stilldrink-maltidsdryck",)),
+    "läsk": Grupp("läsk", ("Dryck/Läsk",), (1794,), ("dryck/lask",),
+        willys=("dryck/lask",)),
+    "vatten": Grupp("vatten", ("Dryck/Vatten",), (1791,), ("dryck/vatten",),
+        willys=("dryck/vatten",)),
+    "saft": Grupp("saft", ("Dryck/Saft-Lightdryck",), (1793,), ("dryck/saft-stilldrink-maltidsdryck",),
+        willys=("dryck/saft-och-stilldrinks",)),
     "energidryck": Grupp("energidryck", ("Träning-Hälsa/Energidryck-Funktionsdryck",), (1792,),
-                         ("dryck/energidryck-vitaminer",)),
-    "öl": Grupp("öl cider", ("Dryck/Öl-cider-must",), (1790, 1798), ("dryck/ol-cider-vin",)),
+                         ("dryck/energidryck-vitaminer",),
+        willys=("dryck/sport-och-energidryck",)),
+    "öl": Grupp("öl cider", ("Dryck/Öl-cider-must",), (1790, 1798), ("dryck/ol-cider-vin",),
+        willys=("dryck/ol-och-cider",)),
 
     # Snacks och sött
     "chips": Grupp("chips popcorn ostbågar", ("Glass-Godis-Snacks/Chips-snacks",), (1789, 1785, 1783),
-                   ("godis-glass-snacks/chips", "godis-glass-snacks/snacks")),
-    "dipp": Grupp("dippmix", ("Glass-Godis-Snacks/Chips-snacks",), (1788,), ("godis-glass-snacks/snacks",)),
+                   ("godis-glass-snacks/chips", "godis-glass-snacks/snacks"),
+        willys=("glass-godis-och-snacks/chips-snacks-och-dip",)),
+    "dipp": Grupp("dippmix", ("Glass-Godis-Snacks/Chips-snacks",), (1788,), ("godis-glass-snacks/snacks",),
+        willys=("glass-godis-och-snacks/chips-snacks-och-dip",)),
     "nötter": Grupp("nöt mandel cashew russin", ("Glass-Godis-Snacks/Naturgodis-Nötter-Bars",), (1704, 1784),
-                    ("skafferi/notter-torkad-frukt",)),
-    "choklad": Grupp("choklad", ("Glass-Godis-Snacks/Choklad",), (1772,), ("godis-glass-snacks/choklad",)),
-    "godis": Grupp("godis", ("Glass-Godis-Snacks/Godis",), (1771,), ("godis-glass-snacks/godis",)),
+                    ("skafferi/notter-torkad-frukt",),
+        willys=("glass-godis-och-snacks/chips-snacks-och-dip",
+                "skafferi/bakning",
+                "skafferi/torkad-frukt")),
+    "choklad": Grupp("choklad", ("Glass-Godis-Snacks/Choklad",), (1772,), ("godis-glass-snacks/choklad",),
+        willys=("glass-godis-och-snacks/choklad",)),
+    "godis": Grupp("godis", ("Glass-Godis-Snacks/Godis",), (1771,), ("godis-glass-snacks/godis",),
+        willys=("glass-godis-och-snacks/godis",)),
     "tuggummi": Grupp("tuggummi halstablett", ("Glass-Godis-Snacks/Tuggummi", "Glass-Godis-Snacks/Halstabletter"),
-                      (1770,), ("godis-glass-snacks/halstabletter-tuggummi",)),
+                      (1770,), ("godis-glass-snacks/halstabletter-tuggummi",),
+        willys=("glass-godis-och-snacks/tuggummi", "glass-godis-och-snacks/halstabletter")),
 
     # Hushåll, hygien, barn och djur
     "papper": Grupp("toapapper toalettpapper hushållspapper", ("Städ-Tvätt-Papper/Toalett-Hushållspapper",),
-                    (23489,), ("hushall/toalett-hushallspapper",)),
-    "tvätt": Grupp("tvättmedel sköljmedel", ("Städ-Tvätt-Papper/Tvätt",), (23482,), ("hushall/stad-tvatt",)),
+                    (23489,), ("hushall/toalett-hushallspapper",),
+        willys=("hem-och-stad/toalett-och-hushallspapper",)),
+    "tvätt": Grupp("tvättmedel sköljmedel", ("Städ-Tvätt-Papper/Tvätt",), (23482,), ("hushall/stad-tvatt",),
+        willys=("hem-och-stad/tvatt",)),
     "disk": Grupp("diskmedel maskindiskmedel disktablett diskborste disktrasa", ("Städ-Tvätt-Papper/Disk",),
-                  (23454,), ("hushall/disk",)),
+                  (23454,), ("hushall/disk",),
+        willys=("hem-och-stad/disk-och-stad",)),
     "städ": Grupp("allrengöring såpa soppåse avfallspåse rengöring", ("Städ-Tvätt-Papper/Städ",), (23497, 23504),
-                  ("hushall/stad-tvatt",)),
+                  ("hushall/stad-tvatt",),
+        willys=("hem-och-stad/disk-och-stad", "hem-och-stad/hushallsemballage")),
     "förpackning": Grupp("bakplåtspapper plastfolie aluminiumfolie fryspåse smörgåspapper", ("Kök/Matförvaring",),
-                         (23504,), ("hushall/koksartiklar",)),
-    "hårvård": Grupp("schampo balsam", ("Skönhet/Hår-Styling",), (1920,), ("skonhet-hygien/harvard",)),
+                         (23504,), ("hushall/koksartiklar",),
+        willys=("hem-och-stad/hushallsemballage",)),
+    "hårvård": Grupp("schampo balsam", ("Skönhet/Hår-Styling",), (1920,), ("skonhet-hygien/harvard",),
+        willys=("halsa-och-skonhet/harvard",)),
     "tvål": Grupp("tvål duschtvål duschkräm deodorant deo",
-                  ("Skönhet/Tvål-Dusch-Deodorant",), (1924, 1923, 1915), ("skonhet-hygien/dusch-kroppshygien",)),
+                  ("Skönhet/Tvål-Dusch-Deodorant",), (1924, 1923, 1915), ("skonhet-hygien/dusch-kroppshygien",),
+        willys=("halsa-och-skonhet/kroppsvard",)),
     "munvård": Grupp("tandkräm tandborste tandtråd munskölj", ("Skönhet/Munvård",), (1918,),
-                     ("skonhet-hygien/munvard",)),
-    "blöjor": Grupp("blöja våtservett tvättservett", ("Barn/Blöjor-Tvättservetter",), (1520, 1517), ("barn/blojor",)),
-    "barnmat": Grupp("barnmat", ("Barn/Barnmat",), (1522,), ("barn/barnmat-dryck",)),
+                     ("skonhet-hygien/munvard",),
+        willys=("halsa-och-skonhet/munvard",)),
+    "blöjor": Grupp("blöja våtservett tvättservett", ("Barn/Blöjor-Tvättservetter",), (1520, 1517), ("barn/blojor",),
+        willys=("barn/blojor-", "barn/barnvard")),
+    "barnmat": Grupp("barnmat", ("Barn/Barnmat",), (1522,), ("barn/barnmat-dryck",),
+        willys=("barn/barnmat-och-fruktdryck",)),
     "välling": Grupp("välling gröt", ("Barn/Barngröt-Välling",), (1516, 1519),
-                     ("barn/valling-grot-mjolkersattning",)),
-    "hund": Grupp("hundmat hundfoder", ("Djur/Hund",), (1855,), ("djurmat-tillbehor/hundmat",)),
-    "katt": Grupp("kattmat kattsand kattfoder", ("Djur/Katt",), (1854,), ("djurmat-tillbehor/kattmat",)),
+                     ("barn/valling-grot-mjolkersattning",),
+        willys=("barn/valling-och-ersattning", "barn/grot")),
+    "hund": Grupp("hundmat hundfoder", ("Djur/Hund",), (1855,), ("djurmat-tillbehor/hundmat",),
+        willys=("djur/hund",)),
+    "katt": Grupp("kattmat kattsand kattfoder", ("Djur/Katt",), (1854,), ("djurmat-tillbehor/kattmat",),
+        willys=("djur/katt",)),
 }
 
 # Varutyper (varutyper.py) som ligger i en grupp med annat namn. Specifika typer går före.
@@ -324,6 +431,32 @@ def tolka_citygross(varor: list[dict], idag: date) -> list[dict]:
     return ut
 
 
+def tolka_willys(varor: list[dict]) -> list[dict]:
+    ut = []
+    for v in varor:
+        pris = v.get("priceValue")
+        if not pris or v.get("outOfStock"):
+            continue
+        enhet = ENHETER.get((v.get("comparePriceUnit") or "").lower())
+        ordinarie_jfr = tal(v.get("comparePrice") or None) if enhet else None
+        per = " kr/kg" if v.get("priceUnit") == "kr/kg" else " kr"
+        grund = dict(namn=v["name"], marke=v.get("manufacturer"), storlek=v.get("displayVolume"))
+        ut.append(rad(**grund, pris=pris, erbjudande=kr(pris) + per, jfr=ordinarie_jfr, jfr_enhet=enhet))
+        for p in v.get("potentialPromotions") or []:
+            styck, till = (p.get("price") or {}).get("value"), p.get("validUntil")
+            if not styck or not till:
+                continue  # procentrabatter och liknande går inte att räkna på säkert
+            antal = p.get("qualifyingCount") or 1
+            kpris = round(styck * antal, 2)
+            ut.append(rad(
+                **grund, pris=kpris, antal=antal, ordinarie=pris,
+                erbjudande=(f"{antal} för " if antal > 1 else "") + kr(kpris) + per,
+                jfr=tal(p.get("comparePrice") or None) if enhet else None, jfr_enhet=enhet,
+                medlem=p.get("campaignType") == "LOYALTY", villkor=p.get("redeemLimitLabel") or "",
+                till=butiker.lidldatum(till / 1000)))
+    return ut
+
+
 _COOP_PRIS = re.compile(
     r"(jämförpris|ordinarie pris)?\s*(?:cirka )?(?:(\d+) för )?(\d[\d \u00a0]*(?:,\d+)?) kron(?:or|a)"
     r"(?: och (\d+) öre)?(?: per (kilo|liter|styck))?", re.I)
@@ -369,11 +502,11 @@ def tolka_coop(kort: list[dict], idag: date) -> list[dict]:
     return ut
 
 
-# ---------- Hämtning (ett anrop per kategori) ----------
+# ---------- Hämtning (ett anrop per kategori, hos Willys ett per hundra varor) ----------
 
 def ny_session(kedja: str) -> requests.Session:
     s = requests.Session()
-    s.paus = butiker.PAUSER.get(kedja, butiker.PAUS)
+    s.kedja = kedja
     s.headers.update({"User-Agent": butiker.UA, "Accept-Language": "sv-SE,sv;q=0.9",
                       "Accept": "application/json, text/html;q=0.9"})
     return s
@@ -402,6 +535,16 @@ def hamta_citygross(s, butik: str, kategori: int, idag: date) -> list[dict]:
     return tolka_citygross(hamta(
         s, f"https://www.citygross.se/api/v1/Loop54/category/{int(kategori)}/products",
         skip=0, store=butik, take=MAX_VAROR).json()["items"], idag)
+
+
+def hamta_willys(s, kategori: str) -> list[dict]:
+    varor, sida, sidor = [], 0, 1
+    while sida < sidor:
+        data = hamta(s, f"https://www.willys.se/c/{quote(kategori)}", page=sida, size=100).json()
+        varor += data["results"]
+        sidor = min(data["pagination"]["numberOfPages"], WILLYS_SIDOR)
+        sida += 1
+    return tolka_willys(list({v["code"]: v for v in varor}.values()))
 
 
 def utan_luckor(vara: dict) -> dict:

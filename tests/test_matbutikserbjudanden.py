@@ -1,10 +1,13 @@
-"""Kör: python -m unittest discover tests   (kräver requests och beautifulsoup4)"""
+"""Kör: python -m unittest discover tests   (kräver requests, beautifulsoup4 och på Windows tzdata)"""
 from datetime import UTC, date, datetime, timedelta
 import json
 from pathlib import Path
 import sys
+import threading
+import time
 import types
 import unittest
+from unittest import mock
 
 # Laddas som ett eget paket, så att testerna går att köra utan Home Assistant.
 paket = types.ModuleType("mbe")
@@ -203,6 +206,51 @@ class Sortiment(unittest.TestCase):
             self.assertEqual(tolka(text), [("2 för 20 kr", 40, "kg", False), ("15 kr", 60, "kg", False)])
         self.assertTrue(tolka("Medlemspris 25 kronor styck, Jämförpris 50 kronor per kilo")[0][3])
 
+    def test_willys(self):
+        def vara(**k):
+            return {"code": "1_ST", "name": "Kaffe", "manufacturer": "Garant", "displayVolume": "450g",
+                    "price": "45,00 kr", "priceValue": 45.0, "priceUnit": "kr/st", "comparePrice": "100,00 kr",
+                    "comparePriceUnit": "kg", "outOfStock": False, "potentialPromotions": []} | k
+
+        kampanj = {"price": {"value": 26.666666666666668}, "qualifyingCount": 3, "comparePrice": "59,26 kr",
+                   "campaignType": "LOYALTY", "validUntil": 1799017199000, "redeemLimitLabel": "Max 3 köp"}
+        o, k = sortiment.tolka_willys([vara(potentialPromotions=[kampanj, {"rewardLabel": "20%"}]),
+                                       vara(outOfStock=True), vara(priceValue=None)])
+        self.assertEqual((o["pris"], o["jfr"], o["jfr_enhet"], o["storlek"], o["till"]),
+                         (45, 100, "kg", "450g", None))
+        self.assertEqual((k["pris"], k["antal"], k["erbjudande"], k["jfr"], k["medlem"], k["till"]),
+                         (80, 3, "3 för 80 kr", 59.26, True, "2027-01-03"))
+        kilo, okand = sortiment.tolka_willys([
+            vara(priceUnit="kr/kg"), vara(comparePriceUnit="tvätt")])
+        self.assertEqual((kilo["erbjudande"], okand["jfr"]), ("45 kr/kg", None))
+        self.assertTrue(all(g.willys for g in sortiment.GRUPPER.values()))
+
+    def test_willys_sidor(self):
+        sidor = []
+
+        def hamta(_s, url, page, size):
+            sidor.append((url, page, size))
+            return types.SimpleNamespace(json=lambda: {
+                "results": [{"code": str(page), "name": "Te", "priceValue": 10}, {"code": "x", "name": "Te", "priceValue": 5}],
+                "pagination": {"numberOfPages": 3}})
+
+        with mock.patch.object(sortiment, "hamta", hamta):
+            varor = sortiment.hamta_willys(None, "dryck/te-och-choklad")
+        self.assertEqual([s[1] for s in sidor], [0, 1, 2])
+        self.assertEqual(sidor[0][0], "https://www.willys.se/c/dryck/te-och-choklad")
+        self.assertEqual(len(varor), 4)
+
+    def test_willys_paus(self):
+        """Erbjudanden och priser hämtas i olika trådar men delar pausen."""
+        tider = []
+        with mock.patch.dict(butiker.PAUSER, willys=0.1):
+            tradar = [threading.Thread(target=lambda: (butiker._vanta("willys"), tider.append(time.monotonic())))
+                      for _ in range(4)]
+            [t.start() for t in tradar]
+            [t.join() for t in tradar]
+        tider.sort()
+        self.assertGreater(tider[-1] - tider[0], 0.27)
+
     def test_citygross(self):
         r = sortiment.tolka_citygross([{"name": "Mjölk", "productStoreDetails": {"prices": {"ordinaryPrice": {
             "price": 16.25, "unit": "PCE", "comparativePrice": 10.83, "comparativePriceUnit": "LTR"}}}}], IDAG)
@@ -275,7 +323,7 @@ class Hamtning(unittest.TestCase):
         for timme, svar in ((3, False), (4, True), (8, True), (9, False)):
             self.assertEqual(butiker.far_hamtas("willys", datetime(2026, 12, 29, timme, tzinfo=UTC)), svar)
         with sortiment.ny_session("willys") as w, sortiment.ny_session("ica") as i:
-            self.assertEqual((w.paus, i.paus), (10, butiker.PAUS))
+            self.assertEqual((w.kedja, i.kedja), ("willys", "ica"))
         self.assertTrue(butiker.far_hamtas("ica", datetime(2026, 12, 29, 15, tzinfo=UTC)))
 
 

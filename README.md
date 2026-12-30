@@ -82,11 +82,14 @@ Under varje vara i Home Assistants vanliga listvy står till exempel:
 | --- | --- | --- |
 | ICA Maxi, ICA Kvantum, City Gross | ja | ja, från butikens e-handel |
 | Coop | ja, per butik | ja, för hemleverans i Kristianstad (gemensamt för alla Coop-butiker) |
-| Willys, Lidl, ÖoB | ja | nej |
+| Willys Långebro | ja | ja, från Willys e-handel |
+| Willys Hemma, Lidl, ÖoB | ja | nej |
 
 - Butikerna jämförs på jämförpris. Skriver du "mjölk" jämförs varje butiks billigaste mjölk. Vill du
   jämföra samma vara, skriv till exempel "Arla mellanmjölk".
 - E-handelns priser kan skilja sig från hyllans.
+- Willys e-handel hade samma priser som Willys Långebro på alla varor som gick att jämföra
+  (december 2026). Willys Hemma har andra, ofta högre priser, så där visas bara erbjudandena.
 - *Hela listan* räknar bara varor som finns i alla butikerna i jämförelsen, omräknat till samma
   mängd. Mängder du skriver på raden räknas inte.
 - Vilka ord som hör till vilken butikskategori står i `sortiment.py`.
@@ -114,6 +117,9 @@ Så hålls antalet anrop nere:
   erbjudanden som går att tolka entydigt tas med. Procentrabatter på hela varugrupper saknas.
 - Willys tar bara emot automatiska besök 04:00–08:45 UTC (05:00–09:45 vintertid). Andra tider hoppas
   Willys över, även när du trycker på *Hämta nu*, och hämtas nästa morgon.
+- För att nya varor ändå ska få pris från Willys på eftermiddagen läggs alla varugrupper i ett förråd på
+  morgonen. Det som står på listan eller brukar göra det hämtas först och varje vecka, resten var fjärde
+  vecka. Första gången tar det ungefär en halvtimme, med tio sekunder mellan anropen.
 - Misslyckas en butik görs två nya försök med en timmes mellanrum. De gamla erbjudandena ligger
   kvar tills de går ut.
 - Mängder i raden ("2 l mjölk") ignoreras. Osäkra träffar, som *Kaffefilter* för "kaffe", hamnar

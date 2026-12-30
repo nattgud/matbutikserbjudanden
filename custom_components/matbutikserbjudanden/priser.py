@@ -29,6 +29,7 @@ MELLAN_KATEGORIER = 0.5  # sekunder, utöver pausen före varje anrop
 SPARA_EFTER = 30
 TRAD_LIVSLANGD = timedelta(days=30)
 GLOM_EFTER = timedelta(weeks=5)
+FORRAD_LIVSLANGD = timedelta(weeks=4)
 
 
 @dataclass(frozen=True)
@@ -52,12 +53,12 @@ def prislager(hass: HomeAssistant) -> Store:
 
 
 def kallor(valda: list, webblasare: str) -> list[Kalla]:
-    """Willys, Lidl och ÖoB saknas: för dem finns bara erbjudandena."""
+    """Willys Hemma, Lidl och ÖoB saknas: för dem finns bara erbjudandena."""
     ut = []
     for namn, kedja, id_ in valda:
         if kedja == "ica":
             ut.append(Kalla(kedja, namn, sortiment.ica_nummer(id_)))
-        elif kedja == "citygross":
+        elif kedja == "citygross" or (kedja == "willys" and id_ == sortiment.WILLYS_BUTIK):
             ut.append(Kalla(kedja, namn, id_))
     if webblasare and any(kedja == "coop" for _, kedja, _ in valda):
         ut.append(Kalla("coop", sortiment.COOP_BUTIK, coop.E_BUTIK["productionUnitId"]))
@@ -192,7 +193,17 @@ class Priser:
             return []  # timkontrollen hämtar när butiken tar emot besök igen
         if (fel := self._fel.get(kalla.nyckel)) and datetime.fromisoformat(fel["igen"]) > nu:
             return []
-        return self._fattas(kalla)
+        return self._fattas(kalla) + self._forrad(kalla)
+
+    def _forrad(self, kalla: Kalla) -> list:
+        """Övriga kategorier hos kedjor med besökstider, så att nya rader får pris hela dygnet."""
+        if kalla.kedja not in butiker.BESOKSTIDER:
+            return []
+        grans = dt_util.utcnow() - FORRAD_LIVSLANGD
+        behovs = self._fattas(kalla)
+        return [kat for kat in dict.fromkeys(k for g in sortiment.GRUPPER for k in kalla.kategorier(g))
+                if kat not in behovs and not vanor.ar_farsk(
+                    self._kategorier.get(f"{kalla.nyckel}|{kat}", {}).get("hamtad"), grans)]
 
     def _fattas(self, kalla: Kalla) -> list:
         """Kategorier utan färska priser: först de på listan, sedan de som brukar stå där."""
@@ -244,7 +255,8 @@ class Priser:
                     {f: x for f, x in v.items() if x not in (None, "", False)} for v in varor]}
                 self._index[nyckel] = await self._hass.async_add_executor_job(_indexera, varor)
                 self._spara_snart()
-                self._vid_nytt()
+                if any(kat in kalla.kategorier(g) for g in self._grupper()):
+                    self._vid_nytt()  # förrådet ändrar inget på listan
                 await asyncio.sleep(MELLAN_KATEGORIER)
         finally:
             self._arbetar.discard(kalla.nyckel)
@@ -295,6 +307,8 @@ class Priser:
                 try:
                     if kalla.kedja == "ica":
                         return sortiment.hamta_ica(s, kalla.id, id_, idag)
+                    if kalla.kedja == "willys":
+                        return sortiment.hamta_willys(s, id_)
                     return sortiment.hamta_citygross(s, kalla.id, id_, idag)
                 except requests.HTTPError as fel:
                     if fel.response is not None and fel.response.status_code == 404:
@@ -399,6 +413,7 @@ class Priser:
             ut.append({"namn": k.butik, "kategorier": len(tider), "hamtad": max(tider, default=None),
                        "hamtar": k.nyckel in self._arbetar,
                        "kvar": len(self._fattas(k)),
+                       "stangt": not butiker.far_hamtas(k.kedja, dt_util.utcnow()),
                        "av": len({kat for g in self._grupper() for kat in k.kategorier(g)}),
                        "klart": self._klart(k.kedja) if k.nyckel in self._arbetar else None,
                        "takt": round(takt.period(self._takter, k.kedja) / 60) or None,

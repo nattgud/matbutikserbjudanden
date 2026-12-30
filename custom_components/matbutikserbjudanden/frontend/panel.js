@@ -262,6 +262,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
       else if (k.hamtar && k.kvar) rader.push(el("small", {}, "Hämtar ordinarie priser" +
         (k.klart && new Date(k.klart) - Date.now() > 60000
           ? `, högst 4 anrop per ${k.takt} minuter. Klart omkring ${tid(k.klart)}.` : " …")));
+      else if (k.stangt && k.kvar) rader.push(el("small", {}, "Resten av priserna hämtas nästa morgon."));
       return el("div", { className: "e" },
         el("div", {}, n, ...rader),
         el("div", { className: "pris" }, b ? el("small", {}, `${b.antal} ${b.antal === 1 ? "erbjudande" : "erbjudanden"}`) : null,
@@ -277,7 +278,10 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     if (forenklad) ut.push(`Ingen vara passar hela raden, så här visas ${forenklad}.`);
     if (!grupper.length) ut.push("Känner inte igen vilken sorts vara det är, så bara erbjudanden söks.");
     if (hamtar.length) ut.push(`Hämtar priser från ${lista(hamtar)} …`);
-    if (drojer.length) ut.push(`Väntar på ${lista(drojer)}, som inte tar emot fler anrop just nu.`);
+    const stangda = drojer.filter((n) => kallor.some((k) => k.namn === n && k.stangt));
+    const upptagna = drojer.filter((n) => !stangda.includes(n));
+    if (stangda.length) ut.push(`Priser från ${lista(stangda)} hämtas nästa morgon.`);
+    if (upptagna.length) ut.push(`Väntar på ${lista(upptagna)}, som inte tar emot fler anrop just nu.`);
     const tomma = grupper.length ? kallor.map((k) => k.namn).filter((n) =>
       !hamtar.includes(n) && !drojer.includes(n) && !butiker.some((e) => e.butik === n)) : [];
     if (tomma.length) ut.push(`${butiker.length || r.pris.antal ? "Inget pris att jämföra" : "Hittar ingen sådan vara"} hos ${lista(tomma)}.`);
