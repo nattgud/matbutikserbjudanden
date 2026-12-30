@@ -45,7 +45,9 @@ kan styra webbläsaren.
 ## Använda
 
 - **Erbjudanden** i sidomenyn: fliken *Inköpslistan* visar billigaste butiken per rad och ungefär
-  vad hela listan kostar i varje butik, fliken *Sök* söker bland alla erbjudanden. Listan uppdateras när du ändrar i inköpslistan. Avbockade rader räknas inte.
+  vad hela listan kostar i varje butik, fliken *Sök* söker bland alla erbjudanden. Tryck på en rad för att se
+  andra butiker, erbjudanden och varor. Symbolen högst upp visar om allt är hämtat. Tryck på den för att se
+  läget i varje butik eller hämta nytt. Listan uppdateras när du ändrar i inköpslistan. Avbockade rader räknas inte.
 - **Sensorer:** antal rader med erbjudande (attributet `rader` innehåller bästa träffen per rad),
   antal aktuella erbjudanden (attributet `butiker` visar status per butik), senaste hämtning och
   billigaste butiken för listan (attributet `rader` innehåller billigaste varan per rad).
@@ -66,7 +68,7 @@ Under varje vara i Home Assistants vanliga listvy står till exempel:
 
 > 🏷️ Billigast: ICA Maxi Kristianstad, 50 kr/kg (2 för 50 kr, till 3 jan)
 
-- Vill du hellre köpa en annan vara trycker du på *Välj* vid den i panelen. Då står den i listan i stället,
+- Vill du hellre köpa en annan vara trycker du på raden i panelen och sedan på ringen framför varan. Då står den i listan i stället,
   med dagens pris, tills du tar bort valet eller varan lämnar listan. *Hela listan* och sensorn räknar
   fortfarande med det billigaste.
 - Stäng av det med *Visa billigaste butiken i listan* i integrationens inställningar.
@@ -117,8 +119,8 @@ Så hålls antalet anrop nere:
   måndagsmorgonen.
 - Butiker på samma webbplats hämtas en i taget. ICA säger ifrån vid täta besök, så dit går från
   början högst fyra anrop per tjugo minuter. En lista med 30 olika varor kan ta flera
-  timmar första gången innan alla ICA-priser är på plats. Panelen visar hur långt den har kommit.
-- Säger en butik ifrån väntar integrationen 15 minuter, sedan 1, 6 och 24 timmar. Panelen visar när nästa försök görs.
+  timmar första gången innan alla ICA-priser är på plats. Symbolen högst upp i panelen visar hur långt den har kommit.
+- Säger en butik ifrån väntar integrationen 15 minuter, sedan 1, 6 och 24 timmar. Symbolen högst upp i panelen visar när nästa försök görs.
 - Takten ställer in sig själv. Säger butiken ifrån halveras den, och efter 20 godkända anrop i rad ökas den
   lite. ICA får aldrig mer än fyra anrop på femton minuter, och en takt som har avvisats undviks i 30 dagar.
 
@@ -149,7 +151,7 @@ Så hålls antalet anrop nere:
   "toast") ligger i `varutyper.py`, undantag överst i `matchning.py`.
 - Butikerna är förvalda för Kristianstad och ligger i `const.py`. Egna ändringar i filerna skrivs
   över när du uppdaterar via HACS.
-- Ändrar en butik sin webbplats kan just den butiken sluta fungera. Felet visas då i panelen.
+- Ändrar en butik sin webbplats kan just den butiken sluta fungera. Symbolen högst upp i panelen blir då ett utropstecken, och ett tryck på den visar felet.
 
 ## Tester
 

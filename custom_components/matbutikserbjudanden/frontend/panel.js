@@ -1,6 +1,7 @@
 // Sidopanel: erbjudanden på inköpslistan och fritextsökning.
 const DOMAN = "matbutikserbjudanden";
 const MAX_RADER = 200;
+const INSTALLNINGAR = `/config/integrations/integration/${DOMAN}`;
 
 const kr = (v) => (v == null ? "" : v.toFixed(2).replace(".", ",").replace(",00", "") + " kr");
 const dag = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("sv-SE", { day: "numeric", month: "short" });
@@ -18,9 +19,33 @@ function el(tagg, egenskaper = {}, ...barn) {
   return e;
 }
 
-const lista = (namn) => namn.length < 2 ? namn.join("") : `${namn.slice(0, -1).join(", ")} och ${namn.at(-1)}`;
+const ihop = (namn) => namn.length < 2 ? namn.join("") : `${namn.slice(0, -1).join(", ")} och ${namn.at(-1)}`;
 // Samma vara, oavsett vad den kostar just nu. Samma fält som identitet() i sortiment.py.
 const samma = (a, b) => ["butik", "namn", "marke", "storlek"].every((f) => (a[f] || "") === (b[f] || ""));
+
+// Butikens namn utan ort, för det är samma ort överallt.
+const kort = (butik) => butik.replace(/ Kristianstad$/, "");
+const jfr = (e) => `${kr(e.jfr)}/${e.jfr_enhet || "?"}`;
+const beskriv = (e) => [e.namn, e.marke, e.storlek].filter(Boolean).join(" · ");
+const kampanj = (e) => [e.till ? `Erbjudande till ${dag(e.till)}` : "", e.medlem ? "medlemspris" : ""].filter(Boolean).join(", ");
+
+// Ikoner från Material Design Icons, som resten av Home Assistant.
+const IKONER = {
+  ok: "M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M10 17L5 12L6.41 10.59L10 14.17L17.59 6.58L19 8L10 17Z",
+  problem: "M13,13H11V7H13M13,17H11V15H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+  pil: "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+  ring: "M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+  vald: "M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7Z",
+  lapp: "M5.5,7A1.5,1.5 0 0,1 4,5.5A1.5,1.5 0 0,1 5.5,4A1.5,1.5 0 0,1 7,5.5A1.5,1.5 0 0,1 5.5,7M21.41,11.58L12.41,2.58C12.05,2.22 11.55,2 11,2H4C2.89,2 2,2.89 2,4V11C2,11.55 2.22,12.05 2.59,12.41L11.58,21.41C11.95,21.77 12.45,22 13,22C13.55,22 14.05,21.77 14.41,21.41L21.41,14.41C21.78,14.05 22,13.55 22,13C22,12.44 21.77,11.94 21.41,11.58Z",
+};
+function ikon(namn, text) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path");
+  s.setAttribute("viewBox", "0 0 24 24");
+  if (text) { s.setAttribute("role", "img"); s.setAttribute("aria-label", text); } else s.setAttribute("aria-hidden", "true");
+  p.setAttribute("d", IKONER[namn]);
+  s.append(p);
+  return s;
+}
 
 // Byter bara de barn som har ändrats.
 function synka(foralder, noder) {
@@ -30,56 +55,97 @@ function synka(foralder, noder) {
 
 const STIL = `
 :host{display:block;min-height:100%;background:var(--primary-background-color);color:var(--primary-text-color);
-  font-family:var(--ha-font-family-body,Roboto,system-ui,sans-serif);font-size:15px;line-height:1.4}
+  font-family:var(--ha-font-family-body,Roboto,system-ui,sans-serif);font-size:15px;line-height:1.35}
 header{position:sticky;top:0;z-index:2;background:var(--app-header-background-color,var(--primary-color));
   color:var(--app-header-text-color,#fff)}
 .topp{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 12px}
 .topp h1{flex:1;font-size:20px;font-weight:400;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button,input,select{font:inherit;color:inherit}
-header button{background:none;border:0;cursor:pointer;padding:10px 12px;border-radius:8px;color:inherit}
-header button:disabled{opacity:.6;cursor:default}
+button{cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+header button{background:none;border:0;padding:10px 12px;border-radius:8px}
 .meny{display:none;font-size:20px;line-height:1}
 :host([smal]) .meny{display:block}
+.lage{display:grid;place-items:center;width:44px;height:44px;padding:0}
+.lage:hover{background:rgba(127,127,127,.2)}
+.lage svg{width:24px;height:24px;border-radius:50%;background:#fff}
+.lage[data-lage=ok] svg{fill:#2e7d32}
+.lage[data-lage=problem] svg{fill:#d84315}
+.snurra{width:20px;height:20px;border-radius:50%;border:3px solid currentColor;border-right-color:transparent;animation:snurra 1s linear infinite}
+@keyframes snurra{to{transform:rotate(1turn)}}
 .flikar{display:flex;padding:0 8px}
 .flikar button{border-radius:0;border-bottom:3px solid transparent;opacity:.8}
 .flikar button[aria-selected=true]{border-color:currentColor;opacity:1;font-weight:500}
-:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-main{max-width:900px;margin:0 auto;padding:16px}
-.status{color:var(--secondary-text-color);margin:0 0 16px;font-size:14px}
-.fel{color:var(--error-color);display:block}
+:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
+header :focus-visible{outline-color:currentColor}
+main{max-width:720px;margin:0 auto;padding:12px}
+p{margin:8px 0}
+.svag,small{color:var(--secondary-text-color);font-size:13px}
+.fel{color:var(--error-color);font-size:14px}
 a{color:var(--primary-color)}
-section{background:var(--card-background-color);border:1px solid var(--divider-color);
-  border-radius:var(--ha-card-border-radius,12px);padding:12px 16px;margin-bottom:12px}
-section h2{font-size:17px;font-weight:500;margin:0 0 4px;overflow-wrap:anywhere}
-.e{display:grid;grid-template-columns:1fr auto;gap:0 16px;padding:10px 0;border-top:1px solid var(--divider-color)}
-h2+.e,.lista>.e:first-child{border-top:0}
-.e>div{min-width:0;overflow-wrap:anywhere}
-.pris{text-align:right;max-width:45vw}
-.pris b{font-weight:600}
-small{display:block;color:var(--secondary-text-color);font-size:13px}
-.villkor{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.bast{font-weight:600}
-.bast small{font-weight:400}
-.marke{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;
-  background:var(--success-color,#2e7d32);color:var(--text-primary-color,#fff)}
-.marke.vald{background:var(--primary-color)}
-progress{width:100%;max-width:140px;accent-color:var(--primary-color)}
-.val{display:block;margin:6px 0 0 auto;padding:4px 12px;border-radius:999px;border:1px solid var(--divider-color);background:none;
-  color:var(--primary-color);font-size:13px;cursor:pointer}
-.val[aria-pressed=true]{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
-.val:disabled{opacity:.5}
-.summa{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--divider-color)}
-h2+.summa{border-top:0}
+small{display:block}
+.kort{background:var(--card-background-color);border:1px solid var(--divider-color);
+  border-radius:var(--ha-card-border-radius,12px);margin-bottom:12px;overflow:hidden}
+.rad+.rad{border-top:1px solid var(--divider-color)}
+.huvud{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 8px 6px 16px;border:0;background:none;text-align:left}
+.huvud[aria-expanded=true]{font-weight:500}
+@media (hover:hover){.huvud:hover{background:rgba(127,127,127,.1)}}
+.vad{flex:1;min-width:0;overflow-wrap:anywhere}
+.namn{display:block}
+.huvud .namn,.huvud .vad small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.huvud[aria-expanded=true] .namn{white-space:normal}
+.huvud small{font-weight:400}
+.pris{text-align:right;max-width:45%;overflow-wrap:anywhere}
+.pris b{font-weight:500}
+.utan .namn{color:var(--secondary-text-color)}
+.huvud>svg{flex:none;width:20px;height:20px;fill:var(--secondary-text-color);transition:transform .15s}
+.huvud[aria-expanded=true]>svg{transform:rotate(180deg)}
+small svg{width:13px;height:13px;margin-right:4px;vertical-align:-2px;fill:var(--success-color,#43a047)}
+.mer{padding:0 16px 8px}
+.vara{display:flex;align-items:center;gap:12px;padding:8px 0}
+.vara+.vara{border-top:1px solid var(--divider-color)}
+.platt,.fylld{padding:6px 12px;min-height:36px;border:0;border-radius:999px;background:none;color:var(--primary-color)}
+.val{flex:none;display:grid;place-items:center;width:40px;height:40px;margin:0 -8px 0 -10px;padding:0;border:0;border-radius:50%;background:none}
+.val svg{width:20px;height:20px;fill:var(--secondary-text-color)}
+.val:hover{background:rgba(127,127,127,.15)}
+.val[aria-pressed=true] svg{fill:var(--primary-color)}
+.fylld{background:var(--primary-color);color:var(--text-primary-color,#fff)}
 details{border-top:1px solid var(--divider-color)}
 summary{cursor:pointer;padding:10px 0;color:var(--primary-color)}
-summary:focus-visible{outline-color:var(--primary-color)}
-form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-form input[type=search]{flex:1 1 240px}
+form{display:flex;flex-wrap:wrap;gap:8px}
+form input[type=search]{flex:1 1 180px;min-width:0}
 form input[type=search],form select{padding:10px;border-radius:8px;border:1px solid var(--divider-color);
   background:var(--card-background-color);min-width:0}
-form :focus-visible{outline-color:var(--primary-color)}
-form label{display:flex;align-items:center;gap:6px}
+.filter{display:flex;flex-wrap:wrap;gap:8px 12px;flex-basis:100%}
+form label{display:flex;align-items:center;gap:6px;min-height:36px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:4px 0 8px}
+dt{color:var(--secondary-text-color)}
+dd{margin:0;overflow-wrap:anywhere}
+dialog{margin:60px 12px auto auto;width:min(440px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 80px);padding:0;overflow:auto;
+  border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,12px);
+  background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 8px 32px rgba(0,0,0,.4)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+.ruta{padding:16px 16px 0}
+.ruta h2{font-size:18px;font-weight:500;margin:0}
+.ruta .svag:first-of-type{margin-top:2px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:5px 0;text-align:right;font-weight:400}
+th:first-child,.not td{text-align:left}
+td,thead th:not(:first-child){padding-left:12px}
+thead th{color:var(--secondary-text-color);font-size:13px}
+tbody tr:not(.not){border-top:1px solid var(--divider-color)}
+.not td{padding:0 0 6px;font-size:13px}
+.knappar{position:sticky;bottom:0;display:flex;align-items:center;gap:8px;padding:12px 0;background:var(--card-background-color)}
+.knappar a{margin-right:auto}
+.tips{position:fixed;z-index:5;max-width:min(320px,calc(100vw - 16px));padding:8px 12px;border-radius:8px;pointer-events:none;
+  background:var(--primary-text-color);color:var(--primary-background-color);font-size:13px;box-shadow:0 2px 12px rgba(0,0,0,.35)}
+.tips .forst{font-weight:500}
 [hidden]{display:none!important}
+@media (max-width:480px){
+  dialog{margin:auto 0 0;width:100vw;max-height:85vh;border-radius:16px 16px 0 0}
+  main{padding:8px}
+}
+@media (prefers-reduced-motion:reduce){.snurra{animation-duration:3s}.huvud>svg{transition:none}}
 `;
 
 // Samma ordstam som stam() i matchning.py, med reglerna därifrån.
@@ -100,7 +166,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._oppna = new Set(); // utfällda delar, så att de inte stängs vid uppdatering
-    this._kort = new Map(); // rad -> senast ritade kort
+    this._kort = new Map(); // nyckel -> senast ritade rad
     this._varor = new Map(); // rad -> alla varor, när de har fällts ut
     this._alla = [];
     this._version = null;
@@ -121,6 +187,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._dolj_tips();
     this._avsluta?.then((f) => f()).catch(() => {});
     this._avsluta = null;
   }
@@ -130,12 +197,13 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     this._avsluta = this._hass.connection.subscribeMessage((d) => this._ta_emot(d), { type: `${DOMAN}/prenumerera` });
     this._avsluta.catch((e) => {
       this._avsluta = null;
-      this._status.textContent = `Kunde inte ansluta: ${e.message}`;
+      this._meddela(`Kunde inte ansluta: ${e.message}`);
     });
   }
 
   async _ta_emot(data) {
     this._data = data;
+    this._meddela(data.lista_ok ? "" : `${data.lista_namn} går inte att läsa just nu.`);
     this._visa_status();
     this._visa_listan();
     if (data.version === this._version) return;
@@ -151,7 +219,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     }
     const vald = this._butik.value;
     const butiker = [...new Set(this._alla.map((r) => r.butik))].sort((a, b) => a.localeCompare(b, "sv"));
-    this._butik.replaceChildren(new Option("Alla butiker", ""), ...butiker.map((b) => new Option(b, b)));
+    this._butik.replaceChildren(new Option("Alla butiker", ""), ...butiker.map((b) => new Option(kort(b), b)));
     this._butik.value = butiker.includes(vald) ? vald : "";
     this._visa_sok();
   }
@@ -159,9 +227,22 @@ class MatbutikserbjudandenPanel extends HTMLElement {
   _bygg() {
     const flik = (id, text) =>
       el("button", { type: "button", role: "tab", id: `flik-${id}`, "aria-controls": id, onclick: () => this._byt(id) }, text);
-    this._knapp = el("button", { type: "button", onclick: () => this._hass.callWS({ type: `${DOMAN}/hamta` }) }, "Hämta nu");
-    this._status = el("p", { className: "status", "aria-live": "polite" }, "Läser in …");
-    this._lista = el("div", { id: "lista", role: "tabpanel", "aria-labelledby": "flik-lista" });
+    this._fel = el("p", { className: "fel", role: "status", hidden: true });
+    this._lista = el("div", { id: "lista", role: "tabpanel", "aria-labelledby": "flik-lista" },
+      el("p", { className: "svag" }, "Läser in …"));
+
+    // Symbolen högst upp: hovring ger en rad, klick ger allt.
+    this._lage = el("button", { type: "button", className: "lage", "aria-haspopup": "dialog", onclick: () => this._visa_dialog() });
+    this._tipsa(this._lage, () => this._lagestext());
+    this._knapp = el("button", { type: "button", className: "fylld", onclick: () => this._hass.callWS({ type: `${DOMAN}/hamta` }) }, "Hämta nu");
+    this._om = el("div");
+    this._dialog = el("dialog", { "aria-label": "Butikernas läge",
+      onclick: (e) => { if (e.target === this._dialog) this._dialog.close(); } },
+      el("div", { className: "ruta" }, this._om,
+        el("div", { className: "knappar" },
+          el("a", { href: INSTALLNINGAR }, "Inställningar"),
+          el("button", { type: "button", className: "platt", onclick: () => this._dialog.close() }, "Stäng"), this._knapp)));
+    this._tips = el("div", { className: "tips", role: "tooltip", id: "tips", hidden: true });
 
     const rita = () => this._visa_sok();
     this._q = el("input", { type: "search", placeholder: "Sök vara, märke eller kategori", "aria-label": "Sök", oninput: rita });
@@ -169,12 +250,18 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     this._sortera = el("select", { "aria-label": "Sortering", onchange: rita },
       new Option("Lägst jämförpris", "jfr"), new Option("Lägst pris", "styckpris"), new Option("Namn", "namn"));
     this._dolj = el("input", { type: "checkbox", onchange: rita });
-    this._antal = el("p", { className: "status", "aria-live": "polite" });
-    this._traffar = el("div", { className: "lista" });
+    this._filter = el("div", { className: "filter", id: "filter", hidden: true }, this._butik, this._sortera,
+      el("label", {}, this._dolj, "Dölj medlemspriser"));
+    this._filterknapp = el("button", { type: "button", className: "platt", "aria-controls": "filter", "aria-expanded": "false",
+      onclick: () => {
+        this._filter.hidden = !this._filter.hidden;
+        this._filterknapp.setAttribute("aria-expanded", String(!this._filter.hidden));
+      } }, "Filter");
+    this._antal = el("p", { className: "svag", "aria-live": "polite" });
+    this._traffar = el("div", { className: "kort" });
     this._sok = el("div", { id: "sok", role: "tabpanel", "aria-labelledby": "flik-sok" },
-      el("form", { onsubmit: (e) => e.preventDefault() }, this._q, this._butik, this._sortera,
-        el("label", {}, this._dolj, "Dölj medlemspriser")),
-      this._antal, el("section", {}, this._traffar));
+      el("form", { onsubmit: (e) => e.preventDefault() }, this._q, this._filterknapp, this._filter),
+      this._antal, this._traffar);
 
     this.shadowRoot.append(
       el("style", {}, STIL),
@@ -184,9 +271,9 @@ class MatbutikserbjudandenPanel extends HTMLElement {
             type: "button", className: "meny", "aria-label": "Öppna menyn",
             onclick: () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })),
           }, "☰"),
-          el("h1", {}, "Erbjudanden"), this._knapp),
+          el("h1", {}, "Erbjudanden"), this._lage),
         el("div", { className: "flikar", role: "tablist" }, flik("lista", "Inköpslistan"), flik("sok", "Sök"))),
-      el("main", {}, this._status, this._lista, this._sok));
+      el("main", {}, this._fel, this._lista, this._sok), this._dialog, this._tips);
     this._byt("lista");
   }
 
@@ -197,123 +284,283 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     }
   }
 
-  _visa_status() {
+  _meddela(text) {
+    this._fel.textContent = text;
+    this._fel.hidden = !text;
+  }
+
+  // ---------- Hovring ----------
+
+  // Visar en liten ruta vid hovring och tangentbordsfokus. På pekskärm gäller bara klick.
+  _tipsa(e, text) {
+    const visa = () => {
+      const rader = text();
+      if (!rader.length || !e.isConnected) return;
+      this._tips.replaceChildren(...rader.map((r, i) => el("div", { className: i ? "" : "forst" }, r)));
+      this._tips.hidden = false;
+      this._tips_for = e;
+      const r = e.getBoundingClientRect(), t = this._tips.getBoundingClientRect();
+      const x = e === this._lage ? r.right - t.width : (this._mus ?? r.left) + 12;
+      this._tips.style.left = `${Math.max(8, Math.min(x, innerWidth - t.width - 8))}px`;
+      this._tips.style.top = `${r.bottom + 4 + t.height > innerHeight ? r.top - t.height - 4 : r.bottom + 4}px`;
+    };
+    e.addEventListener("pointerenter", (h) => {
+      if (h.pointerType !== "mouse") return;
+      this._dolj_tips();
+      this._mus = h.clientX;
+      this._vanta = setTimeout(visa, 250);
+    });
+    e.addEventListener("pointerleave", () => this._dolj_tips());
+    e.addEventListener("click", () => this._dolj_tips());
+    e.addEventListener("blur", () => this._dolj_tips());
+    e.addEventListener("focus", () => { if (e.matches(":focus-visible")) { this._mus = null; visa(); } });
+  }
+
+  _dolj_tips() {
+    clearTimeout(this._vanta);
+    this._tips.hidden = true;
+    this._tips_for = null;
+  }
+
+  // ---------- Läget: symbolen och rutan bakom den ----------
+
+  _butikslage() {
+    const d = this._data, kallor = new Map(d.jamforelse.kallor.map((k) => [k.namn, k]));
+    return [...new Set([...d.butiker.map((b) => b.namn), ...kallor.keys()])].map((namn) => {
+      const b = d.butiker.find((x) => x.namn === namn), k = kallor.get(namn), fel = [], info = [];
+      if (b?.fel) fel.push(`Erbjudandena kunde inte hämtas: ${b.fel}.` +
+        (b.hamtad ? ` Visar dem från ${tid(b.hamtad)}.` : "") + (d.hamtar ? "" : ` Nytt försök ${tid(b.nytt_forsok)}.`));
+      else if (b?.vantar) info.push("Erbjudandena hämtas nästa morgon. Butiken tar bara emot automatiska besök då.");
+      if (k?.fel && !k.hamtar) fel.push(`Priserna kunde inte hämtas: ${k.fel}. Nytt försök ${tid(k.nytt_forsok)}.`);
+      else if (k?.hamtar && k.kvar) info.push(k.klart && new Date(k.klart) - Date.now() > 60000
+        ? `Hämtar priser, högst 4 anrop per ${k.takt} minuter. Klart omkring ${tid(k.klart)}.` : "Hämtar priser …");
+      else if (k?.stangt && k.kvar) info.push("Resten av priserna hämtas nästa morgon.");
+      return { namn, b, k, fel, info };
+    });
+  }
+
+  _lagestext() {
     const d = this._data;
+    if (!d) return ["Läser in …"];
+    const fel = this._butikslage().filter((b) => b.fel.length).map((b) => kort(b.namn));
+    const kvar = d.jamforelse.kallor.filter((k) => k.hamtar && k.kvar).map((k) => kort(k.namn));
+    const rubrik = d.hamtar ? "Hämtar erbjudanden …"
+      : fel.length ? `Problem med ${ihop(fel)}`
+        : d.beskrivningar.fel || !d.lista_ok ? "Problem med inköpslistan"
+          : kvar.length ? `Hämtar priser från ${ihop(kvar)} …` : "Allt är hämtat";
+    return [rubrik, d.senast ? `${d.antal} erbjudanden, senast ${tid(d.senast)}` : "Inga erbjudanden är hämtade än",
+      "Klicka för mer"];
+  }
+
+  _visa_status() {
+    const d = this._data, butiker = this._butikslage(), b = d.beskrivningar;
+    const problem = !d.lista_ok || b.fel || butiker.some((x) => x.fel.length);
+    const hamtar = d.hamtar || (!problem && d.jamforelse.kallor.some((k) => k.hamtar && k.kvar));
+    const lage = hamtar ? "hamtar" : problem ? "problem" : "ok";
+    if (this._lage.dataset.lage !== lage) {
+      this._lage.dataset.lage = lage;
+      this._lage.replaceChildren(hamtar ? el("span", { className: "snurra" }) : ikon(problem ? "problem" : "ok"));
+    }
+    const [rubrik, antal] = this._lagestext();
+    this._lage.setAttribute("aria-label", `${rubrik}. Visa butikernas läge`);
     this._knapp.disabled = d.hamtar;
     this._knapp.textContent = d.hamtar ? "Hämtar …" : "Hämta nu";
-    const fel = [];
-    const b = d.beskrivningar;
-    if (b.stods === false) fel.push(el("small", {}, "Listan har inte stöd för beskrivningar, så priserna visas bara här."));
-    else if (!b.pa) fel.push(el("small", {}, "Priserna visas inte i själva listan. Slå på “Visa billigaste butiken i listan” i ",
-      el("a", { href: `/config/integrations/integration/${DOMAN}` }, "inställningarna"), "."));
-    else if (b.fel) fel.push(el("span", { className: "fel" }, `Listan tog inte emot beskrivningarna: ${b.fel}`));
-    this._status.replaceChildren(
-      d.senast ? `${d.antal} erbjudanden, senast hämtade ${tid(d.senast)}.` : "Inga erbjudanden är hämtade än.", ...fel);
+
+    const om = [];
+    if (b.stods === false) om.push(`${d.lista_namn} har inte stöd för beskrivningar, så priserna visas bara här.`);
+    else if (!b.pa) om.push("Priserna visas inte i själva listan. Det går att slå på i inställningarna.");
+    const fel = b.fel ? [`${d.lista_namn} tog inte emot beskrivningarna: ${b.fel}`] : [];
+    if (!d.lista_ok) fel.push(`${d.lista_namn} går inte att läsa just nu.`);
+    this._om.replaceChildren(
+      el("h2", {}, rubrik), el("p", { className: "svag" }, `${antal}. Inköpslista: ${d.lista_namn}.`),
+      ...fel.map((t) => el("p", { className: "fel" }, t)), ...om.map((t) => el("p", { className: "svag" }, t)),
+      el("table", {},
+        el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Butik"), el("th", { scope: "col" }, "Erbjudanden"),
+          el("th", { scope: "col" }, "Varugrupper"))),
+        el("tbody", {}, ...butiker.flatMap((x) => [
+          el("tr", {}, el("th", { scope: "row" }, x.namn), el("td", {}, x.b ? String(x.b.antal) : "–"),
+            el("td", {}, x.k ? `${x.k.av - x.k.kvar} av ${x.k.av}` : "–")),
+          ...[...x.fel.map((t) => [t, "fel"]), ...x.info.map((t) => [t, "svag"])].map(([t, klass]) =>
+            el("tr", { className: "not" }, el("td", { colSpan: 3, className: klass }, t))),
+        ]))),
+      el("p", { className: "svag" }, "Varugrupper är de sorters varor på listan som butikens ordinarie priser är hämtade för. " +
+        "Ett streck betyder att de inte hämtas från den butiken."));
   }
+
+  _visa_dialog() {
+    this._dolj_tips();
+    this._dialog.showModal();
+  }
+
+  // ---------- Inköpslistan ----------
 
   _visa_listan() {
     const d = this._data;
-    const info = el("p", { className: "status" }, `Inköpslista: ${d.lista_namn}. `,
-      el("a", { href: `/config/integrations/integration/${DOMAN}` }, "Byt lista eller butiker"));
-    if (!d.lista_ok) info.append(el("span", { className: "fel" }, "Listan går inte att läsa just nu."));
-
     // Raderna ligger i samma ordning i jämförelsen, utom i ögonblicket då listan ändras.
     const priser = new Map(d.jamforelse.rader.map((r) => [r.rad, r]));
     const rader = d.rader.map((r) => ({ ...r, pris: priser.get(r.rad) || { butiker: [] } }));
-    const syns = (r) => r.pris.antal || r.pris.hamtar?.length || r.pris.drojer?.length || r.pris.vald || r.traffar.length || r.mojliga.length;
     const vikt = (r) => (r.pris.butiker.length || r.traffar.length ? 0 : r.pris.hamtar?.length || r.pris.drojer?.length ? 1 : 2);
     const nya = new Map();
-    const kort = rader.filter(syns).sort((a, b) => vikt(a) - vikt(b)).map((r) => {
-      // Oförändrade kort behålls, så att knappar och utfällda delar inte ritas om under fingret.
-      const nyckel = JSON.stringify([r, this._varor.get(r.rad)]);
-      const gammalt = this._kort.get(r.rad);
-      const k = gammalt?.nyckel === nyckel ? gammalt : { nyckel, element: this._visa_rad(r) };
-      nya.set(r.rad, k);
+    // Oförändrade rader behålls, så att inget ritas om under fingret.
+    const behall = (id, underlag, rita) => {
+      const nyckel = JSON.stringify(underlag), gammal = this._kort.get(id);
+      const k = gammal?.nyckel === nyckel ? gammal : { nyckel, element: rita() };
+      nya.set(id, k);
       return k.element;
-    });
+    };
+    const fokus = this.shadowRoot.activeElement?.dataset?.id;
+    const element = rader.sort((a, b) => vikt(a) - vikt(b)).map((r) =>
+      behall(`rad|${r.rad}`, [r, this._varor.get(r.rad), d.jamforelse.kallor.map((k) => k.stangt)], () => this._visa_rad(r)));
+    const l = d.jamforelse.lista;
+    const delar = [];
+    if (l.butiker.length > 1) delar.push(behall("summa", l, () => el("div", { className: "kort" }, this._visa_summa(l))));
+    if (!element.length) delar.push(el("p", { className: "svag" }, d.lista_ok ? `${d.lista_namn} är tom.` : ""));
+    else {
+      this._rader ??= el("div", { className: "kort" });
+      synka(this._rader, element);
+      delar.push(this._rader);
+    }
     this._kort = nya;
-    const utan = rader.filter((r) => !syns(r)).map((r) => r.rad);
-    const okand = (rad) => !priser.get(rad)?.grupper?.length;
-    const [kanda, okanda] = [utan.filter((r) => !okand(r)), utan.filter(okand)];
-    if (kanda.length) kort.push(el("section", {}, el("h2", {}, "Hittades inte"), kanda.join(", "),
-      el("small", {}, "Alla butiker är klara, men ingen har en sådan vara. Prova ett enklare ord.")));
-    if (okanda.length) kort.push(el("section", {}, el("h2", {}, "Okänd sorts vara"), okanda.join(", "),
-      el("small", {}, "Ordinarie priser kan inte hämtas för de här, och de finns inte bland erbjudandena.")));
-    if (d.jamforelse.lista.butiker.length > 1) kort.unshift(this._visa_summa(d.jamforelse.lista));
-    kort.unshift(this._visa_butiker());
-    if (!d.rader.length && d.lista_ok) kort.push(el("section", {}, "Inköpslistan är tom."));
-    synka(this._lista, [info, ...kort]);
+    synka(this._lista, delar);
+    if (this._tips_for && !this._tips_for.isConnected) this._dolj_tips();
+    if (fokus && !this.shadowRoot.activeElement) {
+      [...this._lista.querySelectorAll("[data-id]")].find((e) => e.dataset.id === fokus)?.focus();
+    }
   }
 
-  // Läget i varje butik: vad som är klart, vad som återstår och varför.
-  _visa_butiker() {
-    const d = this._data;
-    const kallor = new Map(d.jamforelse.kallor.map((k) => [k.namn, k]));
-    const namn = [...new Set([...d.butiker.map((b) => b.namn), ...kallor.keys()])];
-    return el("section", {}, el("h2", {}, "Butikerna"), ...namn.map((n) => {
-      const b = d.butiker.find((x) => x.namn === n), k = kallor.get(n);
-      const rader = [], klara = k ? k.av - k.kvar : 0;
-      if (b?.fel) rader.push(el("small", { className: "fel" }, `Erbjudandena kunde inte hämtas: ${b.fel}.` +
-        (b.hamtad ? ` Visar dem från ${tid(b.hamtad)}.` : "") + (d.hamtar ? "" : ` Nytt försök ${tid(b.nytt_forsok)}.`)));
-      else if (b?.vantar) rader.push(el("small", {}, "Hämtas nästa morgon, eftersom butiken bara tar emot automatiska besök då."));
-      if (!k) rader.push(el("small", {}, "Har bara erbjudanden här, inga ordinarie priser."));
-      else if (k.fel && !k.hamtar) rader.push(el("small", { className: "fel" },
-        `Ordinarie priser: ${k.fel}. Nytt försök ${tid(k.nytt_forsok)}.`));
-      else if (k.hamtar && k.kvar) rader.push(el("small", {}, "Hämtar ordinarie priser" +
-        (k.klart && new Date(k.klart) - Date.now() > 60000
-          ? `, högst 4 anrop per ${k.takt} minuter. Klart omkring ${tid(k.klart)}.` : " …")));
-      else if (k.stangt && k.kvar) rader.push(el("small", {}, "Resten av priserna hämtas nästa morgon."));
-      return el("div", { className: "e" },
-        el("div", {}, n, ...rader),
-        el("div", { className: "pris" }, b ? el("small", {}, `${b.antal} ${b.antal === 1 ? "erbjudande" : "erbjudanden"}`) : null,
-          k?.av ? el("small", {}, k.kvar ? `${klara} av ${k.av} varugrupper` : `Alla ${k.av} varugrupper klara`) : null,
-          k?.kvar ? el("progress", { max: k.av, value: klara, "aria-label": `Hämtade varugrupper från ${n}` }) : null));
-    }));
-  }
-
-  // Varför en rad saknar priser från en del butiker.
-  _visa_lage(r) {
-    const { butiker, hamtar = [], drojer = [], grupper = [], forenklad } = r.pris;
-    const ut = [], kallor = this._data.jamforelse.kallor;
-    if (forenklad) ut.push(`Ingen vara passar hela raden, så här visas ${forenklad}.`);
-    if (!grupper.length) ut.push("Känner inte igen vilken sorts vara det är, så bara erbjudanden söks.");
-    if (hamtar.length) ut.push(`Hämtar priser från ${lista(hamtar)} …`);
-    const stangda = drojer.filter((n) => kallor.some((k) => k.namn === n && k.stangt));
-    const upptagna = drojer.filter((n) => !stangda.includes(n));
-    if (stangda.length) ut.push(`Priser från ${lista(stangda)} hämtas nästa morgon.`);
-    if (upptagna.length) ut.push(`Väntar på ${lista(upptagna)}, som inte tar emot fler anrop just nu.`);
-    const tomma = grupper.length ? kallor.map((k) => k.namn).filter((n) =>
-      !hamtar.includes(n) && !drojer.includes(n) && !butiker.some((e) => e.butik === n)) : [];
-    if (tomma.length) ut.push(`${butiker.length || r.pris.antal ? "Inget pris att jämföra" : "Hittar ingen sådan vara"} hos ${lista(tomma)}.`);
-    return ut.map((t) => el("small", {}, t));
+  // En låg rad som går att fälla ut. Innehållet byggs först när det behövs.
+  _rad(id, { namn, under, pris, prisnot, tips, mer, klass = "" }) {
+    const ruta = el("div", { className: "mer", hidden: true });
+    const visa = (oppen) => {
+      if (oppen && !ruta.childNodes.length) ruta.append(...mer().filter(Boolean));
+      ruta.hidden = !oppen;
+      huvud.setAttribute("aria-expanded", String(oppen));
+    };
+    const huvud = el("button", { type: "button", className: "huvud",
+      onclick: () => {
+        const oppen = ruta.hidden;
+        this._oppna[oppen ? "add" : "delete"](id);
+        visa(oppen);
+      } },
+      el("span", { className: "vad" }, el("span", { className: "namn" }, namn), el("small", {}, ...under)),
+      el("span", { className: "pris" }, el("b", {}, pris), prisnot ? el("small", {}, prisnot) : null), ikon("pil"));
+    huvud.dataset.id = id;
+    if (tips) this._tipsa(huvud, () => (ruta.hidden ? tips : []));
+    visa(this._oppna.has(id));
+    return el("div", { className: `rad ${klass}` }, huvud, ruta);
   }
 
   _visa_rad(r) {
+    const { butiker, vald, valt, hamtar = [], drojer = [], antal } = r.pris;
+    const e = valt || butiker[0] || r.traffar[0];
+    const under = [], id = `rad|${r.rad}`;
+    let pris = "", tips;
+    if (e) {
+      pris = e.jfr == null ? e.erbjudande || "Se butik" : jfr(e);
+      under.push(e.till ? ikon("lapp", "Erbjudande") : null,
+        [kort(e.butik), valt ? "ditt val" : "", vald && !valt ? "ditt val finns inte nu" : ""].filter(Boolean).join(" · "));
+      const nasta = butiker.find((b) => b.butik !== e.butik);
+      tips = [beskriv(e), e.jfr == null ? "" : e.erbjudande, kampanj(e), nasta ? `${valt ? "Annars" : "Näst billigast"}: ${kort(nasta.butik)}, ${jfr(nasta)}` : ""].filter(Boolean);
+    } else {
+      under.push(hamtar.length ? "Hämtar priser …" : drojer.length ? "Priserna kommer senare"
+        : r.mojliga.length ? `${r.mojliga.length} ${r.mojliga.length === 1 ? "möjlig träff" : "möjliga träffar"}`
+          : antal ? "Går inte att jämföra" : "Hittades inte");
+    }
+    return this._rad(id, { namn: r.rad, under, pris, tips, klass: e ? "" : "utan", mer: () => this._mer_om_rad(r) });
+  }
+
+  _mer_om_rad(r) {
     const { butiker, vald, valt } = r.pris;
-    const valbar = (rita) => (e) => rita(e, this._valknapp(r.rad, e, vald));
-    const butik = (e, i) => this._butiksrad(e, this._valknapp(r.rad, e, vald),
-      [valt && samma(e, valt) ? "Valt" : "", i === 0 && butiker.length > 1 ? "Billigast" : ""]);
-    const synliga = butiker.slice(0, 4);
-    const varor = this._varor.get(r.rad);
-    return el("section", {},
-      el("h2", {}, r.rad),
-      ...this._visa_lage(r),
-      vald && !valt ? el("small", { className: "fel" },
-        `Ditt val, ${vald.namn} hos ${vald.butik}, finns inte just nu. Billigaste butiken visas i stället. `,
-        el("button", { type: "button", className: "val", onclick: () => this._valj(r.rad, null) }, "Ta bort valet")) : null,
-      valt && !synliga.some((e) => samma(e, valt)) ? this._butiksrad(valt, this._valknapp(r.rad, valt, vald), ["Valt"]) : null,
-      ...synliga.map(butik),
-      this._fall_ut(`${r.rad}|butiker`, `Visa ${butiker.length - 4} butiker till`, butiker.slice(4), (e) => butik(e)),
-      this._fall_ut(`${r.rad}|alla`, `Alla erbjudanden (${r.traffar.length})`, r.traffar, valbar((e, k) => this._rad(e, k))),
-      this._fall_ut(`${r.rad}|mojliga`, `Möjliga träffar (${r.mojliga.length})`, r.mojliga, valbar((e, k) => this._rad(e, k))),
-      r.pris.antal ? this._fall_ut_varor(r.rad, varor, (e) => this._butiksrad(e, this._valknapp(r.rad, e, vald), [])) : null);
+    const rita = (e) => this._vara(e, r.rad, vald);
+    const synliga = butiker.slice(0, 3);
+    return [
+      vald && !valt ? el("p", { className: "fel" }, `Ditt val, ${vald.namn} hos ${kort(vald.butik)}, finns inte just nu. `,
+        el("button", { type: "button", className: "platt", onclick: () => this._valj(r.rad, null) }, "Ta bort valet")) : null,
+      valt && !synliga.some((e) => samma(e, valt)) ? rita(valt) : null,
+      ...synliga.map(rita),
+      this._fall_ut(`${r.rad}|butiker`, `${butiker.length - 3} ${butiker.length === 4 ? "butik" : "butiker"} till`, butiker.slice(3), rita),
+      this._fall_ut(`${r.rad}|alla`, `Alla erbjudanden (${r.traffar.length})`, r.traffar, rita),
+      this._fall_ut(`${r.rad}|mojliga`, `Möjliga träffar (${r.mojliga.length})`, r.mojliga, rita),
+      r.pris.antal ? this._fall_ut_varor(r.rad, this._varor.get(r.rad), rita) : null,
+      ...this._forklara(r),
+    ];
+  }
+
+  // Varför en rad saknar priser från en del butiker.
+  _forklara(r) {
+    const { butiker, hamtar = [], drojer = [], grupper = [], forenklad, antal } = r.pris;
+    const ut = [], kallor = this._data.jamforelse.kallor, namn = (n) => ihop(n.map(kort));
+    if (forenklad) ut.push(`Ingen vara passar hela raden, så här visas ${forenklad}.`);
+    if (!grupper.length) ut.push("Känner inte igen vilken sorts vara det är, så bara erbjudanden söks.");
+    if (hamtar.length) ut.push(`Hämtar priser från ${namn(hamtar)} …`);
+    const stangda = drojer.filter((n) => kallor.some((k) => k.namn === n && k.stangt));
+    const upptagna = drojer.filter((n) => !stangda.includes(n));
+    if (stangda.length) ut.push(`Priser från ${namn(stangda)} hämtas nästa morgon.`);
+    if (upptagna.length) ut.push(`Väntar på ${namn(upptagna)}, som inte tar emot fler anrop just nu.`);
+    const tomma = grupper.length ? kallor.map((k) => k.namn).filter((n) =>
+      !hamtar.includes(n) && !drojer.includes(n) && !butiker.some((e) => e.butik === n)) : [];
+    if (tomma.length) ut.push(`${butiker.length || antal ? "Inget pris att jämföra" : "Hittar ingen sådan vara"} hos ${namn(tomma)}.` +
+      (butiker.length || antal || r.traffar.length ? "" : " Prova ett enklare ord."));
+    return ut.map((t) => el("p", { className: "svag" }, t));
+  }
+
+  // En vara i det utfällda: butik och pris, varan under, och ett val.
+  _vara(e, rad, vald) {
+    const ar_vald = Boolean(vald) && samma(e, vald);
+    const knapp = el("button", {
+      type: "button", className: "val", "aria-pressed": String(ar_vald),
+      "aria-label": `${ar_vald ? "Ta bort valet av" : "Välj"} ${e.namn} hos ${e.butik} för ${rad}`,
+      onclick: () => { knapp.disabled = true; this._valj(rad, ar_vald ? null : e); },
+    }, ikon(ar_vald ? "vald" : "ring"));
+    this._tipsa(knapp, () => [ar_vald ? "Ditt val. Klicka för att ta bort det" : "Välj den här i stället"]);
+    return el("div", { className: "vara" }, knapp,
+      el("div", { className: "vad" }, el("span", { className: "namn" }, kort(e.butik)),
+        el("small", {}, beskriv(e)), e.till || e.medlem ? el("small", {}, ikon("lapp"), kampanj(e)) : null,
+        e.villkor ? el("small", {}, e.villkor) : null),
+      el("div", { className: "pris" }, el("b", {}, e.jfr == null ? e.erbjudande || "Se butik" : jfr(e)),
+        e.jfr == null ? null : el("small", {}, e.erbjudande),
+        e.ordinarie == null || !e.till ? null : el("small", {}, `Ord. ${kr(e.ordinarie)}`)));
+  }
+
+  async _valj(rad, e) {
+    try {
+      await this._hass.callWS({ type: `${DOMAN}/valj`, rad,
+        vara: e && { butik: e.butik, namn: e.namn, marke: e.marke, storlek: e.storlek } });
+    } catch (fel) {
+      this._meddela(`Kunde inte spara valet: ${fel.message}`);
+      this._kort.clear(); // knappen går att trycka på igen
+      this._visa_listan();
+    }
+  }
+
+  // Vad de jämförbara raderna kostar i varje butik, omräknat till samma mängd.
+  _visa_summa(l) {
+    const [b, nasta] = l.butiker;
+    return this._rad("summa", {
+      namn: "Hela listan", under: [`Billigast hos ${kort(b.butik)}, räknat på ${l.rader} av ${l.av} varor`], pris: `ca ${kr(b.summa)}`,
+      tips: [`${kort(nasta.butik)} kostar ca ${kr(nasta.summa)}`, `Varje vara där den är billigast: ca ${kr(l.delat)}`],
+      mer: () => [
+        ...l.butiker.map((x) => el("div", { className: "vara" },
+          el("div", { className: "vad" }, el("span", { className: "namn" }, kort(x.butik)),
+            el("small", {}, `Har ${x.antal} av ${l.av} varor, billigast på ${x.billigast}`)),
+          el("div", { className: "pris" }, el("b", {}, `ca ${kr(x.summa)}`)))),
+        el("p", { className: "svag" }, `Gäller de ${l.rader} varor som finns i alla butikerna ovan, räknat på samma mängd. ` +
+          `Köper du varje vara där den är billigast blir det ca ${kr(l.delat)}.`)],
+    });
+  }
+
+  _fall_ut(nyckel, rubrik, erbjudanden, rita) {
+    if (!erbjudanden.length) return null;
+    const d = el("details", { open: this._oppna.has(nyckel) }, el("summary", {}, rubrik), ...erbjudanden.map(rita));
+    d.addEventListener("toggle", () => this._oppna[d.open ? "add" : "delete"](nyckel));
+    return d;
   }
 
   // Alla varor för en rad är många, så de hämtas först när man fäller ut dem.
   _fall_ut_varor(rad, varor, rita) {
     const nyckel = `${rad}|varor`;
-    const d = el("details", { open: this._oppna.has(nyckel) }, el("summary", {}, "Välj bland alla varor"),
-      ...(varor ? varor.map(rita) : [el("small", {}, "Läser in …")]));
+    const d = el("details", { open: this._oppna.has(nyckel) }, el("summary", {}, "Välj en annan vara"),
+      ...(varor ? varor.map(rita) : [el("p", { className: "svag" }, "Läser in …")]));
     d.addEventListener("toggle", async () => {
       if (d.open === this._oppna.has(nyckel)) return;
       this._oppna[d.open ? "add" : "delete"](nyckel);
@@ -328,54 +575,7 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     return d;
   }
 
-  _valknapp(rad, e, vald) {
-    const ar_vald = Boolean(vald) && samma(e, vald);
-    return el("button", {
-      type: "button", className: "val", "aria-pressed": String(ar_vald),
-      "aria-label": `${ar_vald ? "Ta bort valet av" : "Välj"} ${e.namn} hos ${e.butik} för ${rad}`,
-      onclick: (h) => { h.currentTarget.disabled = true; this._valj(rad, ar_vald ? null : e); },
-    }, ar_vald ? "Vald ✓" : "Välj");
-  }
-
-  async _valj(rad, e) {
-    try {
-      await this._hass.callWS({ type: `${DOMAN}/valj`, rad,
-        vara: e && { butik: e.butik, namn: e.namn, marke: e.marke, storlek: e.storlek } });
-    } catch (fel) {
-      this._status.append(el("span", { className: "fel" }, `Kunde inte spara valet: ${fel.message}`));
-      this._kort.clear(); // knappen går att trycka på igen
-      this._visa_listan();
-    }
-  }
-
-  // Vad de jämförbara raderna kostar i varje butik, omräknat till samma mängd.
-  _visa_summa(l) {
-    return el("section", {}, el("h2", {}, "Hela listan"),
-      ...l.butiker.map((b, i) => el("div", { className: "summa" },
-        el("div", { className: i ? "" : "bast" }, b.butik, i ? null : el("span", { className: "marke" }, "Billigast"),
-          el("small", {}, `Har ${b.antal} av ${l.av} varor, billigast på ${b.billigast}`)),
-        el("div", { className: "pris" }, el("b", {}, `ca ${kr(b.summa)}`)))),
-      el("small", {}, `Gäller de ${l.rader} varor som finns i alla butikerna ovan, räknat på samma mängd. ` +
-        `Köper du varje vara där den är billigast blir det ca ${kr(l.delat)}.`));
-  }
-
-  _butiksrad(e, knapp, marken) {
-    const kampanj = e.till ? `Erbjudande till ${dag(e.till)}` : "";
-    return el("div", { className: "e" },
-      el("div", {}, el("span", { className: marken.some(Boolean) ? "bast" : "" }, e.butik),
-        ...marken.filter(Boolean).map((m) => el("span", { className: m === "Valt" ? "marke vald" : "marke" }, m)),
-        el("small", {}, [e.namn, e.marke, e.storlek].filter(Boolean).join(" · ")),
-        el("small", {}, [kampanj, e.medlem ? "medlemspris" : ""].filter(Boolean).join(" · "))),
-      el("div", { className: "pris" }, el("b", {}, e.jfr == null ? e.erbjudande || "Se butik" : `${kr(e.jfr)}/${e.jfr_enhet || "?"}`),
-        e.jfr == null ? null : el("small", {}, e.erbjudande), knapp));
-  }
-
-  _fall_ut(nyckel, rubrik, erbjudanden, rita = (e) => this._rad(e)) {
-    if (!erbjudanden.length) return null;
-    const d = el("details", { open: this._oppna.has(nyckel) }, el("summary", {}, rubrik), ...erbjudanden.map((e) => rita(e)));
-    d.addEventListener("toggle", () => this._oppna[d.open ? "add" : "delete"](nyckel));
-    return d;
-  }
+  // ---------- Sök ----------
 
   _visa_sok() {
     const ord = this._q.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -387,22 +587,26 @@ class MatbutikserbjudandenPanel extends HTMLElement {
     L.sort((x, y) => k === "namn" ? x.namn.localeCompare(y.namn, "sv")
       : (x[k] == null) - (y[k] == null) ||
         (k === "jfr" ? (x.jfr_enhet || "").localeCompare(y.jfr_enhet || "") : 0) || x[k] - y[k]);
-    this._antal.textContent = `${L.length} träffar` + (L.length > MAX_RADER ? `, visar de första ${MAX_RADER}` : "");
-    this._traffar.replaceChildren(...L.slice(0, MAX_RADER).map((e) => this._rad(e)));
-    this._traffar.parentElement.hidden = !L.length;
+    const filter = Number(Boolean(this._butik.value)) + Number(this._dolj.checked);
+    this._filterknapp.textContent = filter ? `Filter (${filter})` : "Filter";
+    this._antal.textContent = `${L.length} ${L.length === 1 ? "erbjudande" : "erbjudanden"}` +
+      (L.length > MAX_RADER ? `, visar de första ${MAX_RADER}` : "");
+    this._traffar.replaceChildren(...L.slice(0, MAX_RADER).map((e) => this._erbjudande(e)));
+    this._traffar.hidden = !L.length;
   }
 
-  _rad(e, knapp) {
-    const giltig = e.till ? `Till ${dag(e.till)}` : "";
-    return el("div", { className: "e" },
-      el("div", {}, e.namn,
-        el("small", {}, [e.marke, e.storlek].filter(Boolean).join(" · ")),
-        el("small", {}, [e.butik, giltig].filter(Boolean).join(" · ")),
-        e.villkor ? el("small", { className: "villkor", title: e.villkor }, e.villkor) : null),
-      el("div", { className: "pris" }, el("b", {}, e.erbjudande || "Se butik"),
-        e.jfr == null ? null : el("small", {}, `Jfr ${kr(e.jfr)}/${e.jfr_enhet || "?"}`),
-        e.ordinarie == null ? null : el("small", {}, `Ord. ${kr(e.ordinarie)}`),
-        e.medlem ? el("small", {}, "Medlemspris") : null, knapp));
+  _erbjudande(e) {
+    const fakta = [
+      ["Märke", e.marke], ["Storlek", e.storlek], ["Jämförpris", e.jfr == null ? "" : jfr(e)],
+      ["Ordinarie pris", kr(e.ordinarie)], ["Gäller till", e.till ? dag(e.till) : ""],
+      ["Medlemspris", e.medlem ? "Ja" : ""], ["Villkor", e.villkor],
+    ].filter(([, v]) => v);
+    return this._rad(`sok|${e.butik}|${e.namn}|${e.marke}|${e.storlek}|${e.erbjudande}`, {
+      namn: e.namn, under: [kort(e.butik)], pris: e.erbjudande || "Se butik", prisnot: e.medlem ? "Medlem" : "",
+      tips: [[e.marke, e.storlek].filter(Boolean).join(" · "), e.jfr == null ? "" : `Jämförpris ${jfr(e)}`,
+        e.till ? `Till ${dag(e.till)}` : ""].filter(Boolean),
+      mer: () => [el("dl", {}, ...fakta.flatMap(([n, v]) => [el("dt", {}, n), el("dd", {}, v)]))],
+    });
   }
 }
 
